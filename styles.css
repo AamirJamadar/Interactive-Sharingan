@@ -47,8 +47,9 @@ body {
 
 .eye-canvas {
   display: block;
-  width: min(98vw, calc(96dvh * 880 / 720));
+  width: min(98vw, calc(90dvh * 880 / 720));
   aspect-ratio: 880 / 720;
+  transform: translateY(3dvh);
   cursor: pointer;
   touch-action: manipulation;
   will-change: contents;
