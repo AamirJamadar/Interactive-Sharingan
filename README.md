@@ -5,8 +5,9 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
 ![Sharingans Stages Preview](docs/images/preview-showcase.png)
 
 ## What It Does
-- **Follows your mouse:** The 3D eyeball, iris, and white light reflections smoothly track your cursor across the screen.
+- **Follows your mouse instantly:** The 3D eyeball, sclera shading, iris, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag.
 - **Reacts on hover:** Hovering over the eye widens the lids, boosts the crimson glow, and speeds up rotation.
+- **Realistic blood-drop physics:** Dark venous blood pools at the lower lid, creeps down uneven skin paths, and drips off under gravity.
 - **Click to evolve:** Click anywhere on the eye (or press `Enter` / `Space`) to trigger a shockwave + glitch and switch through all 7 stages:
   1. **Plain Human Eye** (starts calm on open)
   2. **Line Slit Eye** (crimson awakening + blood tears)
@@ -15,7 +16,7 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
   5. **3-Tomoe Sharingan**
   6. **Itachi Mangekyō Sharingan**
   7. **Obito Mangekyō Sharingan**
-- **Wallpaper-ready:** Runs up to native **120 FPS+** by default with zero sound, zero external CDN requests, and automatically pauses when hidden or behind fullscreen apps.
+- **120 FPS & Wallpaper-ready:** Renders `19,800` ASCII cells (`880×720`) via LUT-accelerated `Uint32` rasterization at native **120 FPS+** by default, uses zero sound and zero external CDN requests, sits slightly lowered in the viewport for desktop balance, and pauses automatically when hidden.
 
 ---
 
@@ -50,14 +51,16 @@ To let the eye follow your cursor and change Sharingan stages when you click on 
 
 ![Step 3: Turn ON Mouse Interaction in Lively Wallpaper](docs/images/step3-lively-mouse.png)
 
-> **Tip:** In Lively → **Performance**, keep *"Pause when fullscreen app/game runs"* enabled so your PC uses zero background GPU/CPU while gaming.
+> **Tips:**
+> - In Lively → **Performance**, keep *"Pause when fullscreen app/game runs"* enabled so your PC uses zero background GPU/CPU while gaming.
+> - For **120 FPS**, ensure your monitor is set to **120 Hz** (or higher) in Windows 11 **Settings → System → Display → Advanced display**.
 
 ---
 
 ## Files in This Project
-- `index.html` — Page structure and `<canvas>` target (open this in Lively or a browser).
-- `styles.css` — Full-screen pure-black framing and `@font-face` font loading.
-- `script.js` — 3D eyeball projection, ASCII glyph rasterizer, spring physics, and blood-drop simulation.
+- `index.html` — Page structure (`Sharingans` title) and `<canvas>` target (open this in Lively or a browser).
+- `styles.css` — Full-screen pure-black framing, lowered viewport positioning, and `@font-face` font loading.
+- `script.js` — 3D eyeball projection, 120 FPS LUT-accelerated ASCII rasterizer, spring physics, and blood-drop simulation.
 - `fonts/` — Bundled `DejaVuSansMono-Bold.ttf` for crisp monospace ASCII rendering.
 - `favicon.svg` — Sharingan browser tab icon.
 - `test.js` — Unit checks (`node test.js`).
