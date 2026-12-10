@@ -828,8 +828,6 @@ if (typeof document !== "undefined") {
   let canvasRect = canvas.getBoundingClientRect();
   let rafId = 0;
   let lastNow = performance.now();
-  let lastDrawAt = 0;
-  let activeUntil = lastNow + 2000;
   const startTime = lastNow;
 
   const cellR = new Float32Array(ROWS * COLS);
@@ -875,7 +873,6 @@ if (typeof document !== "undefined") {
     tearJolt = 1;
     spinVel += 7.0;
     glitchTime = 0.34;
-    activeUntil = performance.now() + 2000;
     scheduleStaticRender();
   }
 
@@ -894,7 +891,6 @@ if (typeof document !== "undefined") {
       clientY >= canvasRect.top &&
       clientY <= canvasRect.bottom &&
       Math.hypot((px - EX) / HW, (py - EY) / (ER * 0.45)) < 1.05;
-    activeUntil = performance.now() + 1800;
     if (reducedMotion.matches) scheduleStaticRender();
   }
 
@@ -936,7 +932,6 @@ if (typeof document !== "undefined") {
     targetCursX = EX;
     targetCursY = EY;
     pointerInside = false;
-    activeUntil = performance.now() + 1200;
     if (reducedMotion.matches) scheduleStaticRender();
   });
 
@@ -949,7 +944,6 @@ if (typeof document !== "undefined") {
     } else {
       refreshRect();
       lastNow = performance.now();
-      activeUntil = lastNow + 1500;
       scheduleStaticRender();
     }
   });
@@ -959,14 +953,7 @@ if (typeof document !== "undefined") {
     if (document.hidden) return;
 
     const motionOff = reducedMotion.matches;
-    const isInteractive = now < activeUntil || blinkElapsed >= 0 || glitchTime > 0;
-    if (!motionOff && !isInteractive && now - lastDrawAt < 32) {
-      rafId = window.requestAnimationFrame(render);
-      return;
-    }
-    lastDrawAt = now;
-
-    const dt = Math.min(0.05, Math.max(0, (now - lastNow) * 0.001));
+    const dt = Math.min(0.033, Math.max(0, (now - lastNow) * 0.001));
     lastNow = now;
     const t = (now - startTime) * 0.001;
 
@@ -1278,7 +1265,7 @@ if (typeof document !== "undefined") {
 
           const ix = lx - sx * 0.055;
           const iy = ly - sy * 0.055;
-          const distI = Math.hypot(ix, iy);
+          const distI = Math.sqrt(ix * ix + iy * iy);
           const rn = distI * invIrR;
           let theta = Math.atan2(iy, ix);
           if (theta < 0) theta += Math.PI * 2;
@@ -1298,7 +1285,7 @@ if (typeof document !== "undefined") {
 
           const vu = clamp((lx * 0.92 + 1) * 0.5 * (veins.size - 1), 0, veins.size - 1);
           const vv = clamp((ly * 0.92 + 1) * 0.5 * (veins.size - 1), 0, veins.size - 1);
-          const vr = sm((Math.hypot(lx, ly) - (0.62 - 0.24 * dr)) / 0.18);
+          const vr = sm((Math.sqrt(lx * lx + ly * ly) - (0.62 - 0.24 * dr)) / 0.18);
           veinVal =
             sampleBilinear(veins.data, veins.size, veins.size, vu, vv, false) *
             front *
@@ -1703,8 +1690,6 @@ if (typeof document !== "undefined") {
 
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(0, 0, WIDTH, TOP);
     ctx.drawImage(srcCanvas, 0, 0);
 
     const bloomAmt = BLOOM * (0.3 + 0.7 * crimsonBlend);

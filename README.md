@@ -15,7 +15,7 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
   5. **3-Tomoe Sharingan**
   6. **Itachi Mangekyō Sharingan**
   7. **Obito Mangekyō Sharingan**
-- **Wallpaper-ready:** Uses zero sound, zero external CDN requests, adaptive 30 fps idle pacing, and automatically pauses when hidden or behind fullscreen apps.
+- **Wallpaper-ready:** Runs up to native **120 FPS+** by default with zero sound, zero external CDN requests, and automatically pauses when hidden or behind fullscreen apps.
 
 ---
 
