@@ -2,7 +2,7 @@
 
 An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScript** — designed to run smoothly in any browser or as a live desktop wallpaper on **Windows 11 (Lively Wallpaper)**.
 
-![Sharingans Stages Preview](docs/images/preview-showcase.png)
+![Sharingans Stages Preview (Crimson Round, Hover Line, 1-3 Tomoe, Itachi MS, Obito MS)](docs/images/preview-showcase.png)
 
 ## What It Does
 - **Follows your mouse instantly:** The 3D eyeball, sclera shading, iris, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag.
