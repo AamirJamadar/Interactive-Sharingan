@@ -27,7 +27,7 @@ const MATERIALS = {
 const SCRAMBLE = "01@$%&*#!/?\\|<>";
 
 const STAGES = [
-  { name: "Adaptive Eye", mode: "human", tomoeCount: 0 },
+  { name: "Crimson Adaptive Eye", mode: "human", tomoeCount: 0 },
   { name: "1-Tomoe Sharingan", mode: "tomoe", tomoeCount: 1 },
   { name: "2-Tomoe Sharingan", mode: "tomoe", tomoeCount: 2 },
   { name: "3-Tomoe Sharingan", mode: "tomoe", tomoeCount: 3 },
@@ -828,7 +828,7 @@ if (typeof document !== "undefined") {
   let targetCursY = EY;
   let pointerInside = false;
   let hoverBlend = 0;
-  let crimsonBlend = 0;
+  let crimsonBlend = 1;
   let spinAngle = 0;
   let spinVel = 0.65;
 
@@ -989,10 +989,7 @@ if (typeof document !== "undefined") {
         : 0
       : damp(hoverBlend, pointerInside ? 1 : 0, 18, dt);
     const isHumanStage = STAGES[stageIndex].mode === "human";
-    const targetCrimson = isHumanStage ? (pointerInside ? 1 : 0) : 1;
-    crimsonBlend = motionOff
-      ? targetCrimson
-      : damp(crimsonBlend, targetCrimson, 10, dt);
+    crimsonBlend = 1;
     glitchTime = motionOff ? 0 : Math.max(0, glitchTime - dt);
 
     if (!motionOff && t >= nextSaccadeAt) {
@@ -1025,14 +1022,13 @@ if (typeof document !== "undefined") {
       stepSpring(lidSpring, 0.96 + hoverBlend * 0.1, 340, 28, dt);
       stepSpring(tearSwaySpring, 0, 56, 6, dt);
       tearJolt = damp(tearJolt, 0, 6, dt);
-      if (!isHumanStage || pointerInside) {
-        for (let ti = 0; ti < tearStates.length; ti += 1) {
-          stepTear(tearStates[ti], dt, tearJolt);
-        }
+      for (let ti = 0; ti < tearStates.length; ti += 1) {
+        stepTear(tearStates[ti], dt, tearJolt);
       }
 
       spinVel = damp(spinVel, 0.72 + hoverBlend * 2.4, 5.5, dt);
-      spinAngle += dt * spinVel;
+      // Negative spin moves each tomoe circle-head first with its tail trailing along the orbit ring
+      spinAngle -= dt * spinVel;
 
       if (t >= nextBlinkAt && blinkElapsed < 0) {
         blinkElapsed = 0;
