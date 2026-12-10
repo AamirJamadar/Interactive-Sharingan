@@ -6,16 +6,15 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
 
 ## What It Does
 - **Follows your mouse instantly:** The 3D eyeball, sclera shading, iris, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag.
-- **Reacts on hover:** Hovering over the eye widens the lids, boosts the crimson glow, and speeds up rotation.
+- **Reacts on hover (Round ↔ Line sync):** Outside the eye it stays a calm round human eye; hovering inside the eye smoothly morphs it into a crimson vertical **line slit** with blood tears and faster rotation.
 - **Realistic blood-drop physics:** Dark venous blood pools at the lower lid, creeps down uneven skin paths, and drips off under gravity.
-- **Click to evolve:** Click anywhere on the eye (or press `Enter` / `Space`) to trigger a shockwave + glitch and switch through all 7 stages:
-  1. **Plain Human Eye** (starts calm on open)
-  2. **Line Slit Eye** (crimson awakening + blood tears)
-  3. **1-Tomoe Sharingan**
-  4. **2-Tomoe Sharingan**
-  5. **3-Tomoe Sharingan**
-  6. **Itachi Mangekyō Sharingan**
-  7. **Obito Mangekyō Sharingan**
+- **Click to evolve:** Click anywhere on the eye (or press `Enter` / `Space`) to trigger a shockwave + glitch and switch through all 6 stages:
+  1. **Adaptive Eye** (round outside → vertical line slit on hover)
+  2. **1-Tomoe Sharingan** (with turning orbit ring)
+  3. **2-Tomoe Sharingan**
+  4. **3-Tomoe Sharingan**
+  5. **Itachi Mangekyō Sharingan**
+  6. **Obito Mangekyō Sharingan**
 - **120 FPS & Wallpaper-ready:** Renders `19,800` ASCII cells (`880×720`) via LUT-accelerated `Uint32` rasterization at native **120 FPS+** by default, uses zero sound and zero external CDN requests, sits slightly lowered in the viewport for desktop balance, and pauses automatically when hidden.
 
 ---

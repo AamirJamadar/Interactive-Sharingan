@@ -21,11 +21,11 @@ const {
   buildIris,
 } = require("./script.js");
 
-assert.equal(STAGES.length, 7);
+assert.equal(STAGES.length, 6);
 assert.equal(Object.keys(MATERIALS).length, 5);
 assert.ok(MATERIALS[4].length >= 20);
 assert.equal(nextStageIndex(0), 1);
-assert.equal(nextStageIndex(6), 0);
+assert.equal(nextStageIndex(5), 0);
 
 // Fast exponential LUT approximates Math.exp(-u) accurately
 assert.equal(fastExpNeg(0), 1);
@@ -82,12 +82,22 @@ for (const stage of STAGES) {
   }
 }
 
-// Stage sequence: plain human eye -> line slit eye -> tomoe -> MS
+// Stage sequence: Adaptive Eye (human/line) -> 1/2/3-Tomoe -> Itachi MS -> Obito MS
 assert.equal(STAGES[0].mode, "human");
-assert.equal(STAGES[1].mode, "slit");
-assert.equal(STAGES[2].tomoeCount, 1);
-assert.equal(STAGES[3].tomoeCount, 2);
-assert.equal(STAGES[4].tomoeCount, 3);
+assert.equal(STAGES[1].tomoeCount, 1);
+assert.equal(STAGES[2].tomoeCount, 2);
+assert.equal(STAGES[3].tomoeCount, 3);
+
+// Hover outside eye (0) = round pupil; hover inside eye (1) = vertical line slit
+const adaptive = STAGES[0];
+assert.equal(sampleSharinganMask(0, 0.55, 0.55, Math.PI / 2, 0.36, adaptive, 0, 0), 0);
+assert.ok(sampleSharinganMask(0, 0.55, 0.55, Math.PI / 2, 0.36, adaptive, 0, 1) > 0.9);
+assert.equal(sampleSharinganMask(0.55, 0, 0.55, 0, 0.36, adaptive, 0, 1), 0);
+
+// Tomoe stage has a solid circle line at r=0.58 and curved comma tomoe on the ring
+const tomoe3 = STAGES[3];
+assert.ok(sampleSharinganMask(0, 0.58, 0.58, Math.PI / 2, 0.36, tomoe3, 0, 0) > 0.9);
+assert.ok(sampleSharinganMask(0.14, -0.56, Math.hypot(0.14, -0.56), Math.atan2(-0.56, 0.14), 0.36, tomoe3, 0, 0) > 0.8);
 
 // Itachi MS: C-curved blade bows to -x around s=0.35 and leaves crimson bays between blades
 const itachi = STAGES.find((s) => s.mode === "itachi");
@@ -101,11 +111,6 @@ assert.ok(obito);
 assert.ok(sampleSharinganMask(0, 0, 0.63, Math.PI, 0.36, obito, 0) > 0.9);
 assert.ok(sampleSharinganMask(0, 0, 0.68, 0.4, 0.36, obito, 0) > 0.8);
 assert.ok(sampleSharinganMask(0, 0, 0.45, -1.0, 0.36, obito, 0) < 0.05);
-
-// Slit eye extends vertically, not horizontally
-const slit = STAGES.find((s) => s.mode === "slit");
-assert.ok(sampleSharinganMask(0, 0.5, 0.5, Math.PI / 2, 0.36, slit, 0) > 0.9);
-assert.equal(sampleSharinganMask(0.5, 0, 0.5, 0, 0.36, slit, 0), 0);
 
 const veins = buildVeins(64);
 assert.equal(veins.data.length, 64 * 64);

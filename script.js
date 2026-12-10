@@ -27,8 +27,7 @@ const MATERIALS = {
 const SCRAMBLE = "01@$%&*#!/?\\|<>";
 
 const STAGES = [
-  { name: "Plain Human Eye", mode: "human", tomoeCount: 0 },
-  { name: "Line Slit Eye", mode: "slit", tomoeCount: 0 },
+  { name: "Adaptive Eye", mode: "human", tomoeCount: 0 },
   { name: "1-Tomoe Sharingan", mode: "tomoe", tomoeCount: 1 },
   { name: "2-Tomoe Sharingan", mode: "tomoe", tomoeCount: 2 },
   { name: "3-Tomoe Sharingan", mode: "tomoe", tomoeCount: 3 },
@@ -258,24 +257,50 @@ function isPointInTomoe(lx, ly, angle, orbitR) {
   const s = Math.sin(-angle);
   const rx = lx * c - ly * s;
   const ry = lx * s + ly * c;
-  const headDx = rx;
-  const headDy = ry + orbitR;
-  if (headDx * headDx + headDy * headDy <= 0.13 * 0.13) return true;
 
+  // Rounded tomoe head centered on the orbit circle
+  const headDist = Math.hypot(rx, ry + orbitR);
+  let mask = 1 - sm((headDist - 0.1) / 0.025);
+
+  // Tapered comma tail curving cleanly along the orbit circle
   const r = Math.hypot(rx, ry);
   const theta = Math.atan2(rx, -ry);
-  if (theta > 0 && theta < 0.56) {
-    const t = theta / 0.56;
-    const halfW = 0.098 * (1 - t * 0.85);
-    const targetR = orbitR + t * 0.025;
-    if (Math.abs(r - targetR) <= halfW) return true;
+  if (theta > 0 && theta < 0.68) {
+    const t = theta / 0.68;
+    const halfW = 0.078 * Math.pow(1 - t, 0.85) + 0.008 * (1 - t);
+    const targetR = orbitR - 0.028 * t * t;
+    const dTail = Math.abs(r - targetR);
+    if (dTail <= halfW + 0.02) {
+      mask = Math.max(mask, 1 - sm((dTail - halfW) / 0.022));
+    }
   }
-  return false;
+  return mask;
 }
 
-function sampleSharinganMask(ixNorm, iyNorm, rn, theta, pr, stage, spinAngle) {
+function sampleSharinganMask(
+  ixNorm,
+  iyNorm,
+  rn,
+  theta,
+  pr,
+  stage,
+  spinAngle,
+  hoverBlend = 0
+) {
   if (stage.mode === "human" || stage.mode === "base") {
-    return 1 - sm((rn - pr) / 0.042);
+    // Sync round pupil (mouse outside eye) -> vertical line slit (mouse inside eye)
+    const h = clamp(hoverBlend, 0, 1);
+    if (h <= 0.005) {
+      return 1 - sm((rn - pr) / 0.042);
+    }
+    const sh = pr + (0.89 - pr) * h;
+    const sw = pr + (0.13 - pr) * h;
+    const expPow = 0.5 + 0.9 * h;
+    const yt = Math.abs(iyNorm) / sh;
+    if (yt >= 1.04) return 0;
+    const hws = sw * Math.pow(clamp(1 - yt * yt, 0, 1), expPow);
+    const sd = Math.abs(ixNorm) / Math.max(hws, 1e-4);
+    return 1 - sm((sd - 0.88) / (0.042 + 0.2 * h));
   }
 
   if (stage.mode === "slit") {
@@ -359,16 +384,17 @@ function sampleSharinganMask(ixNorm, iyNorm, rn, theta, pr, stage, spinAngle) {
     return Math.max(hub, innerRing * centerRing, arm * centerRing);
   }
 
-  let mask = 1 - sm((rn - Math.min(pr, 0.26)) / 0.04);
+  let mask = 1 - sm((rn - Math.min(pr, 0.24)) / 0.04);
 
   if (stage.mode === "tomoe") {
-    const orbitR = 0.62;
-    const dOrb = (rn - orbitR) / 0.024;
-    const ring = fastExpNeg(dOrb * dOrb) * 0.85;
+    const orbitR = 0.58;
+    // Crisp circular orbit line connecting all tomoe as they turn along the ring
+    const ring = 1 - sm((Math.abs(rn - orbitR) - 0.018) / 0.02);
     mask = Math.max(mask, ring);
     for (let i = 0; i < stage.tomoeCount; i += 1) {
       const a = spinAngle + (i * Math.PI * 2) / stage.tomoeCount;
-      if (isPointInTomoe(ixNorm, iyNorm, a, orbitR)) return 1;
+      const tm = isPointInTomoe(ixNorm, iyNorm, a, orbitR);
+      if (tm > mask) mask = tm;
     }
   }
 
@@ -962,12 +988,11 @@ if (typeof document !== "undefined") {
         ? 1
         : 0
       : damp(hoverBlend, pointerInside ? 1 : 0, 18, dt);
-    const isCrimsonStage = STAGES[stageIndex].mode !== "human";
+    const isHumanStage = STAGES[stageIndex].mode === "human";
+    const targetCrimson = isHumanStage ? (pointerInside ? 1 : 0) : 1;
     crimsonBlend = motionOff
-      ? isCrimsonStage
-        ? 1
-        : 0
-      : damp(crimsonBlend, isCrimsonStage ? 1 : 0, 10, dt);
+      ? targetCrimson
+      : damp(crimsonBlend, targetCrimson, 10, dt);
     glitchTime = motionOff ? 0 : Math.max(0, glitchTime - dt);
 
     if (!motionOff && t >= nextSaccadeAt) {
@@ -1000,7 +1025,7 @@ if (typeof document !== "undefined") {
       stepSpring(lidSpring, 0.96 + hoverBlend * 0.1, 340, 28, dt);
       stepSpring(tearSwaySpring, 0, 56, 6, dt);
       tearJolt = damp(tearJolt, 0, 6, dt);
-      if (isCrimsonStage) {
+      if (!isHumanStage || pointerInside) {
         for (let ti = 0; ti < tearStates.length; ti += 1) {
           stepTear(tearStates[ti], dt, tearJolt);
         }
@@ -1157,7 +1182,6 @@ if (typeof document !== "undefined") {
     const pEdgeWeight = stage.mode === "itachi" || stage.mode === "obito" ? 0.75 : 1.0;
     const pEdgeInvW = stage.mode === "itachi" || stage.mode === "obito" ? 1 / 0.03 : 1 / 0.044;
     const lmbStart = stage.mode === "itachi" || stage.mode === "obito" ? 0.84 : 0.72;
-    const isSlitOrHuman = stage.mode === "slit" || stage.mode === "human";
     const twoPiInv = 1 / (Math.PI * 2);
 
     for (let r = 0; r < ROWS; r += 1) {
@@ -1320,12 +1344,16 @@ if (typeof document !== "undefined") {
               theta,
               pr,
               stage,
-              spinAngle
+              spinAngle,
+              hoverBlend
             );
             let pEdge = 0;
-            if (!isSlitOrHuman) {
+            if (stage.mode !== "slit" && !(isHumanStage && hoverBlend > 0.35)) {
               const dPe = (rn - pEdgeTarget) * pEdgeInvW;
-              pEdge = fastExpNeg(dPe * dPe) * pEdgeWeight;
+              pEdge =
+                fastExpNeg(dPe * dPe) *
+                pEdgeWeight *
+                (isHumanStage ? 1 - hoverBlend : 1);
             }
             const ur = clamp((rn - pr) / Math.max(1 - pr, 0.08), 0, 1);
             const fy = ur * (iris.nr - 1);
