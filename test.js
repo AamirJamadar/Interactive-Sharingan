@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const {
   STAGES,
   MATERIALS,
+  fastExpNeg,
   nextStageIndex,
   damp,
   stepSpring,
@@ -25,6 +26,11 @@ assert.equal(Object.keys(MATERIALS).length, 5);
 assert.ok(MATERIALS[4].length >= 20);
 assert.equal(nextStageIndex(0), 1);
 assert.equal(nextStageIndex(6), 0);
+
+// Fast exponential LUT approximates Math.exp(-u) accurately
+assert.equal(fastExpNeg(0), 1);
+assert.ok(Math.abs(fastExpNeg(1) - Math.exp(-1)) < 0.02);
+assert.equal(fastExpNeg(10), 0);
 
 assert.equal(sm(-1), 0);
 assert.equal(sm(0.5), 0.5);
@@ -56,8 +62,8 @@ assert.ok(turnedLights.hl1X > restLights.hl1X);
 assert.ok(turnedLights.hl1Y < restLights.hl1Y);
 assert.ok(turnedLights.scaleX < 1 && turnedLights.scaleY < 1);
 
-const lidCenter = lidAtX(480, 480, 376, 367, 443, 1, 0);
-const lidEdge = lidAtX(480 + 443, 480, 376, 367, 443, 1, 0);
+const lidCenter = lidAtX(440, 440, 342, 334, 403, 1, 0);
+const lidEdge = lidAtX(440 + 403, 440, 342, 334, 403, 1, 0);
 assert.ok(lidCenter.loY - lidCenter.upY > lidEdge.loY - lidEdge.upY);
 
 // Bilinear texture interpolation blends smoothly and wraps horizontally

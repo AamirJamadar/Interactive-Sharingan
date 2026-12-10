@@ -1,13 +1,13 @@
-const WIDTH = 960;
+const WIDTH = 880;
 const CELL_W = 4;
 const CELL_H = 8;
-const COLS = Math.floor(WIDTH / CELL_W); // 240
-const ROWS = 99;
-const TOP = ROWS * CELL_H; // 792
-const SCALE = TOP / 1140; // ~0.695
+const COLS = Math.floor(WIDTH / CELL_W); // 220
+const ROWS = 90;
+const TOP = ROWS * CELL_H; // 720
+const SCALE = TOP / 1140; // ~0.6316
 
 const EX = WIDTH * 0.5;
-const EY = 376;
+const EY = 342;
 const EYE_ZOOM = 1.12;
 const ER = 472 * SCALE * EYE_ZOOM;
 const HW = 550 * SCALE * 1.16;
@@ -37,20 +37,38 @@ const STAGES = [
 ];
 
 const TEARS = [
-  [-0.22, 0.35, 34.0, 8.5, 0.022, 0.4, 1.08, 250],
-  [0.27, 1.15, 31.0, -9.5, 0.019, 1.7, 1.0, 225],
-  [-0.68, 2.05, 28.0, 7.0, 0.025, 2.8, 0.94, 200],
-  [-0.46, 2.85, 30.0, -6.5, 0.023, 0.9, 0.88, 215],
+  [-0.22, 0.35, 34.0, 8.5, 0.022, 0.4, 1.08, 230],
+  [0.27, 1.15, 31.0, -9.5, 0.019, 1.7, 1.0, 205],
+  [-0.68, 2.05, 28.0, 7.0, 0.025, 2.8, 0.94, 185],
+  [-0.46, 2.85, 30.0, -6.5, 0.023, 0.9, 0.88, 195],
 ];
 
-// Fast LUTs to avoid per-cell Math.pow calls inside the rasterizer
+// Fast LUTs to eliminate per-cell Math.pow and Math.exp calls inside render()
 const POW_LUT_SIZE = 256;
 const SAT_LUT = new Float32Array(POW_LUT_SIZE);
 const LEVEL_POW_LUT = new Float32Array(POW_LUT_SIZE);
+const POW_155_LUT = new Float32Array(POW_LUT_SIZE);
+const POW_085_LUT = new Float32Array(POW_LUT_SIZE);
 for (let i = 0; i < POW_LUT_SIZE; i += 1) {
   const u = i / (POW_LUT_SIZE - 1);
   SAT_LUT[i] = Math.pow(u, SATURATION);
   LEVEL_POW_LUT[i] = Math.pow(u, 0.85);
+  POW_155_LUT[i] = Math.pow(u, 1.55);
+  POW_085_LUT[i] = Math.pow(u, 0.85);
+}
+
+const EXP_LUT_SIZE = 512;
+const EXP_MAX = 8.0;
+const EXP_SCALE = (EXP_LUT_SIZE - 1) / EXP_MAX;
+const EXP_NEG_LUT = new Float32Array(EXP_LUT_SIZE);
+for (let i = 0; i < EXP_LUT_SIZE; i += 1) {
+  EXP_NEG_LUT[i] = Math.exp(-(i / EXP_SCALE));
+}
+
+function fastExpNeg(u) {
+  if (u <= 0) return 1;
+  if (u >= EXP_MAX) return 0;
+  return EXP_NEG_LUT[(u * EXP_SCALE) | 0];
 }
 
 function createTearStates() {
@@ -65,8 +83,8 @@ function createTearStates() {
     maxLen,
     phase: i === 0 ? "slide" : "pool",
     pool: i === 0 ? 1 : clamp(1 - delay * 0.28, 0.05, 0.9),
-    len: i === 0 ? 48 : 0,
-    dropY: i === 0 ? 48 : 0,
+    len: i === 0 ? 44 : 0,
+    dropY: i === 0 ? 44 : 0,
     dropVel: 0,
     trailFade: 1,
     age: 0,
@@ -111,7 +129,7 @@ function stepTear(tear, dtSec, jolt = 0) {
   tear.dropY += tear.dropVel * dtSec;
   tear.trailFade = Math.max(0, tear.trailFade - dtSec * 0.48);
 
-  if (tear.dropY > 560 && tear.trailFade <= 0.01) {
+  if (tear.dropY > 520 && tear.trailFade <= 0.01) {
     tear.phase = "pool";
     tear.pool = 0;
     tear.len = 0;
@@ -182,7 +200,6 @@ function computeGazeAngles(nx, ny) {
 }
 
 function computeCorneaLights(ex, ey, er, yaw, pitch) {
-  // Protruding corneal dome shifts specular reflections along the eye's 3D rotation
   const shiftX = Math.sin(yaw) * er * 0.38;
   const shiftY = Math.sin(pitch) * er * 0.34;
   const foreshortenX = Math.max(0.68, 1 - Math.abs(yaw) * 0.45);
@@ -199,19 +216,21 @@ function computeCorneaLights(ex, ey, er, yaw, pitch) {
 }
 
 function sampleBilinear(arr, w, h, x, y, wrapX = false) {
-  const x0 = Math.floor(x);
-  const y0 = clamp(Math.floor(y), 0, h - 1);
+  const x0 = x | 0;
+  const y0 = clamp(y | 0, 0, h - 1);
   const fx = x - x0;
   const fy = clamp(y - y0, 0, 1);
   const cx0 = wrapX ? ((x0 % w) + w) % w : clamp(x0, 0, w - 1);
   const cx1 = wrapX ? (cx0 + 1) % w : clamp(cx0 + 1, 0, w - 1);
-  const cy1 = clamp(y0 + 1, 0, h - 1);
+  const cy1 = y0 + 1 < h ? y0 + 1 : h - 1;
 
-  const v00 = arr[y0 * w + cx0];
-  const v10 = arr[y0 * w + cx1];
-  const v01 = arr[cy1 * w + cx0];
-  const v11 = arr[cy1 * w + cx1];
-  return (v00 * (1 - fx) + v10 * fx) * (1 - fy) + (v01 * (1 - fx) + v11 * fx) * fy;
+  const r0 = y0 * w;
+  const r1 = cy1 * w;
+  const v00 = arr[r0 + cx0];
+  const v10 = arr[r0 + cx1];
+  const v01 = arr[r1 + cx0];
+  const v11 = arr[r1 + cx1];
+  return (v00 + (v10 - v00) * fx) * (1 - fy) + (v01 + (v11 - v01) * fx) * fy;
 }
 
 function lidAtX(x, ex, ey, er, hw, op, pitch) {
@@ -221,9 +240,9 @@ function lidAtX(x, ex, ey, er, hw, op, pitch) {
   const au = Math.pow(b, 0.8) * (1 - 0.08 * xn + 0.05 * Math.sin(Math.PI * xn));
   const al = Math.pow(b, 0.86) * (1 + 0.07 * xn);
   const my = ey - 10 * SCALE * xn * (1 - 0.3 * b);
-  const uy = my - er * 0.43 * au * op + pitch * er * 0.24 * Math.pow(b, 0.7);
-  const ly =
-    my + er * 0.285 * al * (0.58 + 0.42 * op) + pitch * er * 0.08 * Math.pow(b, 0.7);
+  const b07 = Math.pow(b, 0.7);
+  const uy = my - er * 0.43 * au * op + pitch * er * 0.24 * b07;
+  const ly = my + er * 0.285 * al * (0.58 + 0.42 * op) + pitch * er * 0.08 * b07;
   const s = 0.5 * (uy + ly);
   return {
     xn,
@@ -284,7 +303,7 @@ function sampleSharinganMask(ixNorm, iyNorm, rn, theta, pr, stage, spinAngle) {
       const s = -(ixNorm * -sa + iyNorm * ca);
       if (s >= -0.05 && s <= 0.92) {
         const u = clamp(s / 0.91, 0, 1);
-        const xMid = -0.15 * Math.sin(u * Math.PI) + 0.19 * Math.pow(u, 2.0);
+        const xMid = -0.15 * Math.sin(u * Math.PI) + 0.19 * u * u;
         const halfW = 0.29 * Math.pow(1 - u, 1.12) + 0.024 * (1 - u);
         const dx = Math.abs(rx - xMid);
         if (dx <= halfW + 0.024) {
@@ -302,11 +321,13 @@ function sampleSharinganMask(ixNorm, iyNorm, rn, theta, pr, stage, spinAngle) {
     const centerRing = sm((rn - 0.165) / 0.025);
     if (rn >= 0.87) return sm((rn - 0.845) / 0.03);
 
-    const innerRing = Math.exp(-Math.pow((rn - 0.63) / 0.022, 2));
+    const dRing = (rn - 0.63) / 0.022;
+    const innerRing = fastExpNeg(dRing * dRing);
     const hub = rn <= 0.34 ? centerRing * (1 - sm((rn - 0.29) / 0.05)) : 0;
     const t = clamp((rn - 0.2) / 0.68, 0, 1);
-    const leftEdge = -0.56 + 0.44 * Math.pow(t, 0.72);
-    const rightEdge = 0.54 - 0.44 * Math.pow(t, 0.72);
+    const tPow = Math.pow(t, 0.72);
+    const leftEdge = -0.56 + 0.44 * tPow;
+    const rightEdge = 0.54 - 0.44 * tPow;
     const span = (Math.PI * 2) / 3;
     const rot = theta - spinAngle;
 
@@ -325,7 +346,7 @@ function sampleSharinganMask(ixNorm, iyNorm, rn, theta, pr, stage, spinAngle) {
 
       if (rel >= 0.02 && rel <= 1.18) {
         const u = clamp((rel - 0.02) / 1.16, 0, 1);
-        const rInner = 0.53 + 0.1 * Math.pow(u, 1.4);
+        const rInner = 0.53 + 0.1 * u * Math.sqrt(u);
         const rOuter = 0.79 - 0.15 * Math.pow(u, 0.9);
         if (rn >= rInner - 0.025 && rn <= rOuter + 0.025) {
           const rIn = sm((rn - (rInner - 0.025)) / 0.03);
@@ -342,7 +363,8 @@ function sampleSharinganMask(ixNorm, iyNorm, rn, theta, pr, stage, spinAngle) {
 
   if (stage.mode === "tomoe") {
     const orbitR = 0.62;
-    const ring = Math.exp(-Math.pow((rn - orbitR) / 0.024, 2)) * 0.85;
+    const dOrb = (rn - orbitR) / 0.024;
+    const ring = fastExpNeg(dOrb * dOrb) * 0.85;
     mask = Math.max(mask, ring);
     for (let i = 0; i < stage.tomoeCount; i += 1) {
       const a = spinAngle + (i * Math.PI * 2) / stage.tomoeCount;
@@ -617,7 +639,7 @@ function buildSkin(cols, rows) {
 
   const pts = [];
   for (let k = 0; k < 25; k += 1) {
-    const px = EX - 250 + (500 * k) / 24;
+    const px = EX - 230 + (460 * k) / 24;
     const py =
       (868 + 42 * Math.sin((Math.PI * k) / 24) + 7 * Math.sin(k * 0.38)) * SCALE;
     pts.push([px, py]);
@@ -687,8 +709,8 @@ if (typeof document !== "undefined") {
   const endianCheck = new Uint32Array(1);
   new Uint8ClampedArray(endianCheck.buffer)[3] = 255;
   const ALPHA_MASK = endianCheck[0];
+  const LITTLE_ENDIAN = ALPHA_MASK === 0xff000000;
 
-  // Dual GPU-accelerated downsample bloom buffers (avoids slow CPU ctx.filter blur)
   const bloomCanvas = document.createElement("canvas");
   bloomCanvas.width = Math.floor(WIDTH / 6);
   bloomCanvas.height = Math.floor(TOP / 6);
@@ -708,7 +730,6 @@ if (typeof document !== "undefined") {
   const dither = new Float32Array(ROWS * COLS);
   for (let i = 0; i < dither.length; i += 1) dither[i] = ditherRng();
 
-  // Precomputed per-column & per-row static screen fades
   const edgeXCol = new Float32Array(COLS);
   const sockXCol = new Float32Array(COLS);
   for (let c = 0; c < COLS; c += 1) {
@@ -724,7 +745,6 @@ if (typeof document !== "undefined") {
     sockYRow[r] = (py - EY) / (440 * SCALE * EYE_ZOOM);
   }
 
-  // Per-frame column lid cache (eliminates ~99% of Math.pow calls)
   const colXn = new Float32Array(COLS);
   const colInX = new Uint8Array(COLS);
   const colUpY = new Float32Array(COLS);
@@ -733,6 +753,7 @@ if (typeof document !== "undefined") {
   const colAm = new Float32Array(COLS);
   const colCarX = new Float32Array(COLS);
   const colSp = new Float32Array(COLS);
+  const colSlEdge = new Float32Array(COLS);
 
   let glyphMasks = {};
 
@@ -785,9 +806,9 @@ if (typeof document !== "undefined") {
   let spinAngle = 0;
   let spinVel = 0.65;
 
-  // Responsive high-stiffness spring physics (snaps onto cursor quickly with smooth damping)
-  const gazeXSpring = { pos: 0, vel: 0 };
-  const gazeYSpring = { pos: 0, vel: 0 };
+  // Immediate damped gaze (zero rubbery delay) + springs for physical recoil/tears
+  let gazeX = 0;
+  let gazeY = 0;
   const recoilXSpring = { pos: 0, vel: 0 };
   const recoilYSpring = { pos: 0, vel: 0 };
   const lidSpring = { pos: 0.96, vel: 0 };
@@ -804,10 +825,11 @@ if (typeof document !== "undefined") {
   const tearStates = createTearStates();
   const clicks = [];
 
+  let canvasRect = canvas.getBoundingClientRect();
   let rafId = 0;
   let lastNow = performance.now();
   let lastDrawAt = 0;
-  let activeUntil = lastNow + 1500;
+  let activeUntil = lastNow + 2000;
   const startTime = lastNow;
 
   const cellR = new Float32Array(ROWS * COLS);
@@ -818,10 +840,14 @@ if (typeof document !== "undefined") {
   const tearBaseX = new Float32Array(TEARS.length);
   const tearBaseY = new Float32Array(TEARS.length);
 
+  function refreshRect() {
+    canvasRect = canvas.getBoundingClientRect();
+  }
+
   function updateAria() {
     canvas.setAttribute(
       "aria-label",
-      `Crimson Eye: ${STAGES[stageIndex].name}. Click or press Enter to awaken next stage.`
+      `Sharingans: ${STAGES[stageIndex].name}. Click or press Enter to awaken next stage.`
     );
   }
 
@@ -849,14 +875,33 @@ if (typeof document !== "undefined") {
     tearJolt = 1;
     spinVel += 7.0;
     glitchTime = 0.34;
-    activeUntil = performance.now() + 1600;
+    activeUntil = performance.now() + 2000;
     scheduleStaticRender();
   }
 
+  function onCursorMove(clientX, clientY) {
+    const w = canvasRect.width || WIDTH;
+    const h = canvasRect.height || TOP;
+    const px = ((clientX - canvasRect.left) / w) * WIDTH;
+    const py = ((clientY - canvasRect.top) / h) * TOP;
+    const prevX = targetCursX;
+    targetCursX = px;
+    targetCursY = py;
+    tearSwaySpring.vel += clamp((px - prevX) * 0.08, -8, 8);
+    pointerInside =
+      clientX >= canvasRect.left &&
+      clientX <= canvasRect.right &&
+      clientY >= canvasRect.top &&
+      clientY <= canvasRect.bottom &&
+      Math.hypot((px - EX) / HW, (py - EY) / (ER * 0.45)) < 1.05;
+    activeUntil = performance.now() + 1800;
+    if (reducedMotion.matches) scheduleStaticRender();
+  }
+
   canvas.addEventListener("click", (e) => {
-    const rect = canvas.getBoundingClientRect();
-    const px = ((e.clientX - rect.left) / rect.width) * WIDTH;
-    const py = ((e.clientY - rect.top) / rect.height) * TOP;
+    refreshRect();
+    const px = ((e.clientX - canvasRect.left) / (canvasRect.width || WIDTH)) * WIDTH;
+    const py = ((e.clientY - canvasRect.top) / (canvasRect.height || TOP)) * TOP;
     triggerClick(px, py);
   });
 
@@ -867,33 +912,34 @@ if (typeof document !== "undefined") {
     }
   });
 
-  window.addEventListener("pointermove", (e) => {
-    if (e.pointerType === "touch") return;
-    const rect = canvas.getBoundingClientRect();
-    const px = ((e.clientX - rect.left) / rect.width) * WIDTH;
-    const py = ((e.clientY - rect.top) / rect.height) * TOP;
-    const prevX = targetCursX;
-    targetCursX = px;
-    targetCursY = py;
-    tearSwaySpring.vel += clamp((px - prevX) * 0.08, -8, 8);
-    pointerInside =
-      e.clientX >= rect.left &&
-      e.clientX <= rect.right &&
-      e.clientY >= rect.top &&
-      e.clientY <= rect.bottom &&
-      Math.hypot((px - EX) / HW, (py - EY) / (ER * 0.45)) < 1.05;
-    activeUntil = performance.now() + 900;
-    if (reducedMotion.matches) scheduleStaticRender();
-  });
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerType === "touch") return;
+      onCursorMove(e.clientX, e.clientY);
+    },
+    { passive: true }
+  );
+
+  // Fallback for desktop wallpaper hosts (e.g., Lively Wallpaper) injecting mousemove only
+  window.addEventListener(
+    "mousemove",
+    (e) => {
+      onCursorMove(e.clientX, e.clientY);
+    },
+    { passive: true }
+  );
+
+  window.addEventListener("resize", refreshRect, { passive: true });
 
   document.addEventListener("pointerleave", () => {
     targetCursX = EX;
     targetCursY = EY;
     pointerInside = false;
+    activeUntil = performance.now() + 1200;
     if (reducedMotion.matches) scheduleStaticRender();
   });
 
-  // Pause rendering completely when hidden/minimized (wallpaper power optimization)
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (rafId) {
@@ -901,7 +947,9 @@ if (typeof document !== "undefined") {
         rafId = 0;
       }
     } else {
+      refreshRect();
       lastNow = performance.now();
+      activeUntil = lastNow + 1500;
       scheduleStaticRender();
     }
   });
@@ -926,20 +974,20 @@ if (typeof document !== "undefined") {
       ? pointerInside
         ? 1
         : 0
-      : damp(hoverBlend, pointerInside ? 1 : 0, 16, dt);
+      : damp(hoverBlend, pointerInside ? 1 : 0, 18, dt);
     const isCrimsonStage = STAGES[stageIndex].mode !== "human";
     crimsonBlend = motionOff
       ? isCrimsonStage
         ? 1
         : 0
-      : damp(crimsonBlend, isCrimsonStage ? 1 : 0, 9, dt);
+      : damp(crimsonBlend, isCrimsonStage ? 1 : 0, 10, dt);
     glitchTime = motionOff ? 0 : Math.max(0, glitchTime - dt);
 
     if (!motionOff && t >= nextSaccadeAt) {
       const sRng = Math.sin(t * 173.1);
       const sRng2 = Math.cos(t * 211.7);
-      saccadeX = pointerInside ? sRng * 0.012 : sRng * 0.028;
-      saccadeY = pointerInside ? sRng2 * 0.009 : sRng2 * 0.02;
+      saccadeX = pointerInside ? sRng * 0.01 : sRng * 0.025;
+      saccadeY = pointerInside ? sRng2 * 0.008 : sRng2 * 0.018;
       nextSaccadeAt = t + 1.1 + Math.abs(sRng) * 1.9;
     }
 
@@ -948,20 +996,21 @@ if (typeof document !== "undefined") {
       (targetCursY - EY) / TOP
     );
     if (motionOff) {
-      gazeXSpring.pos = rawGaze.yaw;
-      gazeYSpring.pos = rawGaze.pitch;
+      gazeX = rawGaze.yaw;
+      gazeY = rawGaze.pitch;
       recoilXSpring.pos = 0;
       recoilYSpring.pos = 0;
       zoomSpring.pos = 1;
       lidSpring.pos = 0.96 + hoverBlend * 0.08;
       tearSwaySpring.pos = 0;
     } else {
-      stepSpring(gazeXSpring, rawGaze.yaw + saccadeX, 420, 34, dt);
-      stepSpring(gazeYSpring, rawGaze.pitch + saccadeY, 420, 34, dt);
-      stepSpring(recoilXSpring, 0, 380, 26, dt);
-      stepSpring(recoilYSpring, 0, 380, 26, dt);
-      stepSpring(zoomSpring, 1 + hoverBlend * 0.04, 340, 26, dt);
-      stepSpring(lidSpring, 0.96 + hoverBlend * 0.1, 320, 28, dt);
+      // Snappy ~28 lambda exponential damping tracks mouse immediately while keeping 60fps smoothness
+      gazeX = damp(gazeX, rawGaze.yaw + saccadeX, 28, dt);
+      gazeY = damp(gazeY, rawGaze.pitch + saccadeY, 28, dt);
+      stepSpring(recoilXSpring, 0, 420, 28, dt);
+      stepSpring(recoilYSpring, 0, 420, 28, dt);
+      stepSpring(zoomSpring, 1 + hoverBlend * 0.04, 360, 28, dt);
+      stepSpring(lidSpring, 0.96 + hoverBlend * 0.1, 340, 28, dt);
       stepSpring(tearSwaySpring, 0, 56, 6, dt);
       tearJolt = damp(tearJolt, 0, 6, dt);
       if (isCrimsonStage) {
@@ -996,23 +1045,22 @@ if (typeof document !== "undefined") {
     const er = ER * zoomSpring.pos;
     const hw = HW * zoomSpring.pos;
     const ex =
-      EX + recoilXSpring.pos + (motionOff ? 0 : 2.2 * Math.sin(t * 0.9));
+      EX + recoilXSpring.pos + (motionOff ? 0 : 2.0 * Math.sin(t * 0.9));
     const ey =
-      EY + recoilYSpring.pos + (motionOff ? 0 : 1.8 * Math.cos(t * 1.15));
+      EY + recoilYSpring.pos + (motionOff ? 0 : 1.6 * Math.cos(t * 1.15));
     const gAmt = glitchTime > 0 ? (glitchTime / 0.34) * 0.92 : 0;
 
     const yaw =
-      gazeXSpring.pos +
+      gazeX +
       (motionOff ? 0 : 0.011 * Math.sin(t * 3.7) + 0.004 * Math.sin(t * 11.3));
     const pitch =
-      gazeYSpring.pos +
+      gazeY +
       (motionOff ? 0 : 0.008 * Math.cos(t * 4.3) + 0.003 * Math.sin(t * 9.7));
 
     const beatCycle = (t * (1.06 + hoverBlend * 0.32)) % 1;
-    const hb =
-      (Math.exp(-Math.pow((beatCycle - 0.08) / 0.055, 2)) +
-        0.62 * Math.exp(-Math.pow((beatCycle - 0.28) / 0.07, 2))) *
-      crimsonBlend;
+    const dBeat1 = (beatCycle - 0.08) / 0.055;
+    const dBeat2 = (beatCycle - 0.28) / 0.07;
+    const hb = (fastExpNeg(dBeat1 * dBeat1) + 0.62 * fastExpNeg(dBeat2 * dBeat2)) * crimsonBlend;
     const dr =
       (0.1 + hoverBlend * 0.08) * (1 - crimsonBlend) +
       (0.42 + hoverBlend * 0.3) * crimsonBlend;
@@ -1034,7 +1082,6 @@ if (typeof document !== "undefined") {
     const irR = 0.435 + hoverBlend * 0.03;
     const stage = STAGES[stageIndex];
 
-    // Precompute per-column lid bounds once per frame
     for (let c = 0; c < COLS; c += 1) {
       const px = (c + 0.5) * CELL_W;
       const lid = lidAtX(px, ex, ey, er, hw, op, pitch);
@@ -1043,14 +1090,14 @@ if (typeof document !== "undefined") {
       colUpY[c] = lid.upY;
       colLoY[c] = lid.loY;
       colMidY[c] = lid.midY;
-      colAm[c] = lid.inX
-        ? Math.pow(clamp(1 - lid.xn * lid.xn, 0, 1), 0.45)
-        : 0;
+      const x2 = 1 - lid.xn * lid.xn;
+      colAm[c] = lid.inX ? Math.pow(clamp(x2, 0, 1), 0.45) : 0;
       colCarX[c] = sm((-lid.xn - 0.77) / 0.1);
-      colSp[c] = Math.exp(-Math.pow((lid.xn + 0.14) / 0.58, 2));
+      const dSp = (lid.xn + 0.14) / 0.58;
+      colSp[c] = fastExpNeg(dSp * dSp);
+      colSlEdge[c] = 0.48 + 0.52 * Math.pow(Math.max(0, x2), 0.38);
     }
 
-    // Pre-stamp eyelashes
     lashGrid.fill(0);
     if (op >= 0.06) {
       const kop = 0.55 + 0.45 * Math.min(op, 1.1);
@@ -1080,14 +1127,14 @@ if (typeof document !== "undefined") {
             const dy = isUp ? y0 - py : py - y0;
             if (dy < -2 || dy > ln) continue;
             const f = clamp(dy / Math.max(ln, 1), 0, 1);
-            const lcx = x0 + fan * ln * Math.pow(f, 1.3);
+            const lcx = x0 + fan * ln * f * Math.pow(f, 0.3);
             const lw = Math.max(0.85, isUp ? 2.9 - 2.0 * f : 2.1 - 1.4 * f);
             const c0 = clamp(Math.floor((lcx - lw * 2.2) / CELL_W), 0, COLS - 1);
             const c1 = clamp(Math.ceil((lcx + lw * 2.2) / CELL_W), 0, COLS - 1);
             for (let c = c0; c <= c1; c += 1) {
               const px = (c + 0.5) * CELL_W;
               const dx = (px - lcx) / lw;
-              const m = Math.exp(-dx * dx) * (1 - 0.7 * f * f) * gain;
+              const m = fastExpNeg(dx * dx) * (1 - 0.7 * f * f) * gain;
               const idx = r * COLS + c;
               if (m > lashGrid[idx]) lashGrid[idx] = m;
             }
@@ -1114,18 +1161,31 @@ if (typeof document !== "undefined") {
     const causticCy = 0.38 - spt * 0.34;
     const cursorRefX = ex + syw * er * 0.34 + (targetCursX - EX) * 0.16;
     const cursorRefY = ey + spt * er * 0.3 + (targetCursY - EY) * 0.16;
+    const pEdgeTarget =
+      stage.mode === "itachi"
+        ? 0.145
+        : stage.mode === "obito"
+          ? 0.165
+          : Math.min(pr, stage.mode === "base" ? pr : 0.26) + 0.03;
+    const pEdgeWeight = stage.mode === "itachi" || stage.mode === "obito" ? 0.75 : 1.0;
+    const pEdgeInvW = stage.mode === "itachi" || stage.mode === "obito" ? 1 / 0.03 : 1 / 0.044;
+    const lmbStart = stage.mode === "itachi" || stage.mode === "obito" ? 0.84 : 0.72;
+    const isSlitOrHuman = stage.mode === "slit" || stage.mode === "human";
+    const twoPiInv = 1 / (Math.PI * 2);
 
     for (let r = 0; r < ROWS; r += 1) {
       const py = (r + 0.5) * CELL_H;
       const edgeY = edgeYRow[r];
       const sockY = sockYRow[r];
+      const sockY2 = sockY * sockY;
       const rowOffset = r * COLS;
       const checkTearsRow = doTears && py > EY - 40;
 
       for (let c = 0; c < COLS; c += 1) {
         const idx = rowOffset + c;
-        const sockDist = Math.hypot(sockXCol[c], sockY);
-        const sock = sockDist >= 1.04 ? 0 : 1 - sm((sockDist - 0.5) / 0.54);
+        const sockX = sockXCol[c];
+        const sockDist2 = sockX * sockX + sockY2;
+        const sock = sockDist2 >= 1.0816 ? 0 : 1 - sm((Math.sqrt(sockDist2) - 0.5) / 0.54);
 
         const inX = colInX[c];
         const upY = colUpY[c];
@@ -1134,7 +1194,6 @@ if (typeof document !== "undefined") {
         const dLo = loY - py;
         const openM = inX ? sm(Math.min(dUp, dLo) / 4.5) : 0;
 
-        // Early skip for outer pitch-black margin cells
         if (sock <= 0.005 && openM <= 0.005 && !checkTearsRow && lashGrid[idx] <= 0.01) {
           cellR[idx] = 0;
           cellG[idx] = 0;
@@ -1155,32 +1214,33 @@ if (typeof document !== "undefined") {
         let sb = 0;
 
         if (sock > 0.005) {
-          const ub = Math.exp(-Math.pow((ud - 24) / 21, 2)) * am;
-          const uf = Math.exp(-Math.pow((ud - 50) / 9, 2)) * am;
-          const br = Math.exp(-Math.pow((ud - 91) / 32, 2)) * am;
-          const lb = Math.exp(-Math.pow((ld - 24) / 19.6, 2)) * am;
-          const lt = Math.exp(-Math.pow((ld - 52) / 11.2, 2)) * am;
+          const dUb = (ud - 24) / 21;
+          const dUf = (ud - 50) / 9;
+          const dBr = (ud - 91) / 32;
+          const dLb = (ld - 24) / 19.6;
+          const dLt = (ld - 52) / 11.2;
+          const ub = fastExpNeg(dUb * dUb) * am;
+          const uf = fastExpNeg(dUf * dUf) * am;
+          const br = fastExpNeg(dBr * dBr) * am;
+          const lb = fastExpNeg(dLb * dLb) * am;
+          const lt = fastExpNeg(dLt * dLt) * am;
+          const dCrease = Math.min(Math.abs(dUp), Math.abs(dLo)) / 7.7;
           let sk =
             (0.055 + 0.24 * ub + 0.14 * br + 0.2 * lb) *
             sock *
             (0.72 + 0.55 * skin.fbm[idx]) *
             (1 - 0.8 * uf) *
-            (1 - 0.64 * lt);
-          sk *=
-            1 -
-            0.9 *
-              Math.exp(-Math.pow(Math.min(Math.abs(dUp), Math.abs(dLo)) / 7.7, 2));
-          const bnc =
-            Math.exp(-Math.pow(Math.max(0, Math.max(ud, ld)) / 70, 2)) *
-            am *
-            (0.28 + 0.55 * dr);
+            (1 - 0.64 * lt) *
+            (1 - 0.9 * fastExpNeg(dCrease * dCrease));
+          const dBnc = Math.max(0, Math.max(ud, ld)) / 70;
+          const bnc = fastExpNeg(dBnc * dBnc) * am * (0.28 + 0.55 * dr);
 
           sr = sk * (0.94 + 0.65 * bnc);
           sg = sk * (0.74 - 0.2 * bnc);
           sb = sk * (0.78 - 0.24 * bnc);
 
-          const wl = Math.exp(-Math.pow((ld - 3.8) / 3.4, 2)) * am;
-          const wlGain = wl * (0.38 + 0.48 * op) * (1 - openM);
+          const dWl = (ld - 3.8) / 3.4;
+          const wlGain = fastExpNeg(dWl * dWl) * am * (0.38 + 0.48 * op) * (1 - openM);
           sr += wlGain * 1.25;
           sg += wlGain * 0.24;
           sb += wlGain * 0.26;
@@ -1224,16 +1284,17 @@ if (typeof document !== "undefined") {
           if (theta < 0) theta += Math.PI * 2;
           inIrisVal = (1 - sm((rn - 0.97) / 0.052)) * front;
 
-          // Blend light normal subtly with rotated eye surface so white sclera shading moves with gaze
           const lsx = sx * 0.76 + lx * 0.24;
           const lsy = sy * 0.76 + ly * 0.24;
           const lsz = sz * 0.76 + lz * 0.24;
           const dotL = clamp(-0.48 * lsx - 0.44 * lsy + 0.76 * lsz, 0, 1);
-          const rimL = Math.pow(clamp(0.45 * lsx + 0.35 * lsy + 0.35 * lsz, 0, 1), 2.2);
-          let sl =
-            (0.32 + 0.96 * Math.pow(dotL, 0.85) + 0.14 * rimL) *
-            (0.6 + 0.4 * sz);
-          sl *= 0.48 + 0.52 * Math.pow(Math.max(0, 1 - xn * xn), 0.38);
+          const rimRaw = clamp(0.45 * lsx + 0.35 * lsy + 0.35 * lsz, 0, 1);
+          const rimL = rimRaw * rimRaw;
+          const dotPow = POW_085_LUT[(dotL * 255) | 0];
+          const sl =
+            (0.32 + 0.96 * dotPow + 0.14 * rimL) *
+            (0.6 + 0.4 * sz) *
+            colSlEdge[c];
 
           const vu = clamp((lx * 0.92 + 1) * 0.5 * (veins.size - 1), 0, veins.size - 1);
           const vv = clamp((ly * 0.92 + 1) * 0.5 * (veins.size - 1), 0, veins.size - 1);
@@ -1245,7 +1306,8 @@ if (typeof document !== "undefined") {
             vr;
 
           const wm = 1 - 0.12 * (1 - dotL) - 0.17 * dr * (1 - sz);
-          const lao = 1 - 0.56 * Math.exp(-Math.pow((rn - 1.01) / 0.085, 2));
+          const dLao = (rn - 1.01) / 0.085;
+          const lao = 1 - 0.56 * fastExpNeg(dLao * dLao);
           let scR = sl * (1.06 + 0.54 * veinVal) * lao;
           let scG = sl * wm * (1.0 - 0.84 * veinVal) * lao;
           let scB = sl * wm * (0.96 - 0.87 * veinVal) * lao;
@@ -1262,55 +1324,42 @@ if (typeof document !== "undefined") {
           let irGrn = 0;
           let irBlu = 0;
           if (inIrisVal > 0.01) {
+            const ixn = ix * invIrR;
+            const iyn = iy * invIrR;
             const inPup = sampleSharinganMask(
-              ix * invIrR,
-              iy * invIrR,
+              ixn,
+              iyn,
               rn,
               theta,
               pr,
               stage,
               spinAngle
             );
-            const pEdge =
-              stage.mode === "slit" || stage.mode === "human"
-                ? 0
-                : stage.mode === "itachi" || stage.mode === "obito"
-                  ? Math.exp(
-                      -Math.pow(
-                        (rn - (stage.mode === "itachi" ? 0.145 : 0.165)) / 0.03,
-                        2
-                      )
-                    ) * 0.75
-                  : Math.exp(
-                      -Math.pow(
-                        (rn - (Math.min(pr, stage.mode === "base" ? pr : 0.26) + 0.03)) /
-                          0.044,
-                        2
-                      )
-                    );
+            let pEdge = 0;
+            if (!isSlitOrHuman) {
+              const dPe = (rn - pEdgeTarget) * pEdgeInvW;
+              pEdge = fastExpNeg(dPe * dPe) * pEdgeWeight;
+            }
             const ur = clamp((rn - pr) / Math.max(1 - pr, 0.08), 0, 1);
             const fy = ur * (iris.nr - 1);
-            const fx = (theta / (2 * Math.PI)) * iris.nt;
+            const fx = theta * twoPiInv * iris.nt;
             const fib = sampleBilinear(iris.fib, iris.nt, iris.nr, fx, fy, true);
             const coll = sampleBilinear(iris.coll, iris.nt, iris.nr, fx, fy, true);
             const cry = sampleBilinear(iris.crypt, iris.nt, iris.nr, fx, fy, true);
             const fur = sampleBilinear(iris.fur, iris.nt, iris.nr, fx, fy, true);
 
-            const cst = clamp(0.7 + 0.88 * (ix * 0.56 + iy * 0.58) * invIrR, 0.44, 1.66);
-            const caustic =
-              Math.exp(
-                -Math.pow((ix * invIrR - causticCx) / 0.38, 2) -
-                  Math.pow((iy * invIrR - causticCy) / 0.34, 2)
-              ) * 0.38;
-            const lmbStart = stage.mode === "itachi" || stage.mode === "obito" ? 0.84 : 0.72;
+            const cst = clamp(0.7 + 0.88 * (ixn * 0.56 + iyn * 0.58), 0.44, 1.66);
+            const dCax = (ixn - causticCx) / 0.38;
+            const dCay = (iyn - causticCy) / 0.34;
+            const caustic = fastExpNeg(dCax * dCax + dCay * dCay) * 0.38;
             const lmb = 1 - 0.88 * sm((rn - lmbStart) / 0.16);
 
             let rip = 0;
             for (let k = 0; k < clicks.length; k += 1) {
               const ag = t - clicks[k].t;
               if (ag >= 0 && ag < 0.85) {
-                rip +=
-                  Math.exp(-Math.pow((rn - ag * 1.9) / 0.09, 2)) * (1 - ag / 0.85);
+                const dRp = (rn - ag * 1.9) / 0.09;
+                rip += fastExpNeg(dRp * dRp) * (1 - ag / 0.85);
               }
             }
 
@@ -1342,17 +1391,20 @@ if (typeof document !== "undefined") {
               0.55 * rip;
             const cBlu = fire * (0.08 + 0.13 * hot) + 0.35 * rip;
 
-            irRed = (hRed * (1 - crimsonBlend) + cRed * crimsonBlend) * (1 - inPup);
-            irGrn = (hGrn * (1 - crimsonBlend) + cGrn * crimsonBlend) * (1 - inPup);
-            irBlu = (hBlu * (1 - crimsonBlend) + cBlu * crimsonBlend) * (1 - inPup);
+            const keep = 1 - inPup;
+            irRed = (hRed + (cRed - hRed) * crimsonBlend) * keep;
+            irGrn = (hGrn + (cGrn - hGrn) * crimsonBlend) * keep;
+            irBlu = (hBlu + (cBlu - hBlu) * crimsonBlend) * keep;
           }
 
-          erCol = scR * (1 - inIrisVal) + irRed * inIrisVal;
-          egCol = scG * (1 - inIrisVal) + irGrn * inIrisVal;
-          ebCol = scB * (1 - inIrisVal) + irBlu * inIrisVal;
+          erCol = scR + (irRed - scR) * inIrisVal;
+          egCol = scG + (irGrn - scG) * inIrisVal;
+          ebCol = scB + (irBlu - scB) * inIrisVal;
 
-          const shU = 1 - 0.74 * Math.pow(clamp(1 - dUp / 52, 0, 1), 1.55);
-          const shL = 1 - 0.32 * Math.pow(clamp(1 - dLo / 18, 0, 1), 1.6);
+          const uShU = clamp(1 - dUp / 52, 0, 1);
+          const uShL = clamp(1 - dLo / 18, 0, 1);
+          const shU = 1 - 0.74 * POW_155_LUT[(uShU * 255) | 0];
+          const shL = 1 - 0.32 * POW_155_LUT[(uShL * 255) | 0];
           const sh = shU * shL;
           erCol *= sh;
           egCol *= sh;
@@ -1363,35 +1415,34 @@ if (typeof document !== "undefined") {
           const rHx = (hx0 * 0.85 - hy0 * 0.53) * invHl1Rx;
           const rHy = (hx0 * 0.53 + hy0 * 0.85) * invHl1Ry;
           const domeFade = sm((sz - 0.14) / 0.62);
-          const hl1 = Math.exp(-(rHx * rHx + rHy * rHy) * 0.92);
-          const hl2 = Math.exp(
-            -(Math.pow((px - lights.hl2X) * invHl2Rx, 2) +
-              Math.pow((py - lights.hl2Y) * invHl2Ry, 2)) *
-              0.85
-          );
+          const hl1 = fastExpNeg((rHx * rHx + rHy * rHy) * 0.92);
+          const dHl2x = (px - lights.hl2X) * invHl2Rx;
+          const dHl2y = (py - lights.hl2Y) * invHl2Ry;
+          const hl2 = fastExpNeg((dHl2x * dHl2x + dHl2y * dHl2y) * 0.85);
+          const dMen = (dLo - 3.2) / 2.4;
           const meniscus =
-            Math.exp(-Math.pow((dLo - 3.2) / 2.4, 2)) *
-            (0.32 + 0.68 * Math.pow(clamp(1 - Math.abs(xn), 0, 1), 0.7)) *
+            fastExpNeg(dMen * dMen) *
+            (0.32 + 0.68 * colSlEdge[c]) *
             (0.45 + 0.25 * Math.sin(px * 0.14 + yaw * 4));
           const hcx = px - cursorRefX;
           const hcy = py - cursorRefY;
           const hc =
-            Math.exp(-(hcx * hcx + hcy * hcy) / 92) *
+            fastExpNeg((hcx * hcx + hcy * hcy) / 92) *
             (0.28 + 0.55 * hoverBlend);
 
-          // Attenuate white highlights by upper-lid shadow and eyeball dome edge so they blend smoothly
           const hls =
             (hl1 * 1.55 + hl2 * 0.85 + hc) * shU * domeFade +
             meniscus * 0.55 * shL;
           const hSoft = clamp(hls * 0.38, 0, 0.72);
-          erCol = erCol * (1 - hSoft * 0.45) + hls * 0.96;
-          egCol = egCol * (1 - hSoft * 0.45) + hls * 0.98;
-          ebCol = ebCol * (1 - hSoft * 0.45) + hls * 1.03;
+          const hAtten = 1 - hSoft * 0.45;
+          erCol = erCol * hAtten + hls * 0.96;
+          egCol = egCol * hAtten + hls * 0.98;
+          ebCol = ebCol * hAtten + hls * 1.03;
 
+          const dCgx = px - (ex - hw * 0.86);
+          const dCgy = py - midY;
           const cg =
-            Math.exp(
-              -(Math.pow(px - (ex - hw * 0.86), 2) + Math.pow(py - midY, 2)) / 30
-            ) *
+            fastExpNeg((dCgx * dCgx + dCgy * dCgy) / 30) *
             sh *
             (0.82 + 0.18 * (1 - Math.abs(yaw)));
           erCol += cg * 1.05;
@@ -1399,9 +1450,9 @@ if (typeof document !== "undefined") {
           ebCol += cg * 0.86;
         }
 
-        let rr = sr * (1 - openM) + erCol * openM;
-        let gg = sg * (1 - openM) + egCol * openM;
-        let bb = sb * (1 - openM) + ebCol * openM;
+        let rr = sr + (erCol - sr) * openM;
+        let gg = sg + (egCol - sg) * openM;
+        let bb = sb + (ebCol - sb) * openM;
 
         const la = lashGrid[idx] * (1 - openM * 0.85);
         if (la > 0.01) {
@@ -1415,9 +1466,11 @@ if (typeof document !== "undefined") {
         let tearRimShadow = 0;
         if (checkTearsRow) {
           if (inX) {
-            const pl = Math.exp(-Math.pow((py - loY - 2.5) / 5.2, 2)) * colSp[c] * 0.85;
+            const dPl = (py - loY - 2.5) / 5.2;
+            const pl = fastExpNeg(dPl * dPl) * colSp[c] * 0.85;
             if (pl > tearVal) tearVal = pl * (0.72 + 0.28 * Math.sin(xn * 18));
-            const spl = Math.exp(-Math.pow((py - loY - 1.2) / 1.5, 2)) * colSp[c] * 0.5;
+            const dSpl = (py - loY - 1.2) / 1.5;
+            const spl = fastExpNeg(dSpl * dSpl) * colSp[c] * 0.5;
             if (spl > tearSpec) tearSpec = spl;
           }
           for (let ti = 0; ti < tearStates.length; ti += 1) {
@@ -1433,11 +1486,9 @@ if (typeof document !== "undefined") {
                 const dp = Math.hypot((px - x0) / pRad, dy / (pRad * 0.72));
                 const pv = sm(1 - (dp - 0.45) / 0.55) * sm(trState.pool);
                 if (pv > tearVal) tearVal = pv;
-                const pSpec =
-                  Math.exp(
-                    -(Math.pow((px - (x0 - pRad * 0.28)) / 2.2, 2) +
-                      Math.pow((py - (y0 - pRad * 0.22)) / 1.8, 2))
-                  ) * sm(trState.pool);
+                const dPsx = (px - (x0 - pRad * 0.28)) / 2.2;
+                const dPsy = (py - (y0 - pRad * 0.22)) / 1.8;
+                const pSpec = fastExpNeg(dPsx * dPsx + dPsy * dPsy) * sm(trState.pool);
                 if (pSpec * 1.15 > tearSpec) tearSpec = pSpec * 1.15;
               }
               continue;
@@ -1455,19 +1506,19 @@ if (typeof document !== "undefined") {
                 tearSwaySpring.pos
               );
               const fr = clamp(dy / Math.max(ln, 1), 0, 1);
-              const bead =
-                0.28 *
-                Math.pow(0.5 + 0.5 * Math.sin(dy * 0.14 - trState.age * 1.6 + trState.ph), 3);
+              const bWave = 0.5 + 0.5 * Math.sin(dy * 0.14 - trState.age * 1.6 + trState.ph);
+              const bead = 0.28 * bWave * bWave * bWave;
               const tw = (2.1 + 1.4 * (1 - fr) + 2.4 * bead) * sc;
               if (Math.abs(px - cxl) < tw * 2.4) {
                 const distNorm = Math.abs(px - cxl) / tw;
                 const tr =
-                  Math.exp(-distNorm * distNorm) *
+                  fastExpNeg(distNorm * distNorm) *
                   (0.58 + 0.34 * fr) *
                   trailAlpha *
                   (1 - 0.28 * sm((py - (TOP - 80)) / 60));
                 if (tr > tearVal) tearVal = tr;
-                const spt2 = Math.exp(-Math.pow((px - (cxl - tw * 0.32)) / 1.4, 2));
+                const dSpt = (px - (cxl - tw * 0.32)) / 1.4;
+                const spt2 = fastExpNeg(dSpt * dSpt);
                 if (spt2 * (0.28 + 0.32 * bead) * trailAlpha > tearSpec) {
                   tearSpec = spt2 * (0.28 + 0.32 * bead) * trailAlpha;
                 }
@@ -1489,18 +1540,17 @@ if (typeof document !== "undefined") {
                 tearSwaySpring.pos
               );
               const relY = clamp((py - (hy - ry)) / (2 * ry), 0, 1);
-              const rx = (6.2 + 3.6 * Math.sin(Math.pow(relY, 0.65) * Math.PI * 0.85)) * sc;
+              const rx = (6.2 + 3.6 * Math.sin(Math.sqrt(relY) * Math.PI * 0.85)) * sc;
               const dh = Math.hypot((px - hx) / rx, (py - hy) / ry);
               if (dh < 1.35) {
                 const headV = sm(1 - (dh - 0.52) / 0.52) * 1.1;
                 if (headV > tearVal) tearVal = headV;
-                const rim = Math.exp(-Math.pow((dh - 0.96) / 0.16, 2)) * 0.55;
+                const dRim = (dh - 0.96) / 0.16;
+                const rim = fastExpNeg(dRim * dRim) * 0.55;
                 if (rim > tearRimShadow) tearRimShadow = rim;
-                const ds = Math.hypot(
-                  (px - (hx - rx * 0.3)) / (2.3 * sc),
-                  (py - (hy - ry * 0.24)) / (2.9 * sc)
-                );
-                const headS = Math.exp(-(ds * ds)) * 1.55;
+                const dSx = (px - (hx - rx * 0.3)) / (2.3 * sc);
+                const dSy = (py - (hy - ry * 0.24)) / (2.9 * sc);
+                const headS = fastExpNeg(dSx * dSx + dSy * dSy) * 1.55;
                 if (headS > tearSpec) tearSpec = headS;
               }
             }
@@ -1514,28 +1564,20 @@ if (typeof document !== "undefined") {
           const tm = clamp(tearVal, 0, 1);
           const contactDark = 1 - clamp(tearRimShadow, 0, 0.65);
           const bloodDepth = 0.55 + 0.45 * (1 - tm * 0.45);
-          rr =
-            rr * contactDark * (1 - tm * 0.96) +
-            tearVal * 1.58 * bloodDepth +
-            tearSpec * 1.75;
-          gg =
-            gg * contactDark * (1 - tm * 0.96) +
-            tearVal * 0.045 * bloodDepth +
-            tearSpec * 1.7;
-          bb =
-            bb * contactDark * (1 - tm * 0.96) +
-            tearVal * 0.055 * bloodDepth +
-            tearSpec * 1.78;
+          const baseScale = contactDark * (1 - tm * 0.96);
+          rr = rr * baseScale + tearVal * 1.58 * bloodDepth + tearSpec * 1.75;
+          gg = gg * baseScale + tearVal * 0.045 * bloodDepth + tearSpec * 1.7;
+          bb = bb * baseScale + tearVal * 0.055 * bloodDepth + tearSpec * 1.78;
         }
 
         const fade = edgeXCol[c] * edgeY;
-        rr = Math.max(0, rr * fade - 0.022);
-        gg = Math.max(0, gg * fade - 0.022);
-        bb = Math.max(0, bb * fade - 0.022);
+        rr = rr * fade - 0.022;
+        gg = gg * fade - 0.022;
+        bb = bb * fade - 0.022;
 
-        cellR[idx] = rr;
-        cellG[idx] = gg;
-        cellB[idx] = bb;
+        cellR[idx] = rr > 0 ? rr : 0;
+        cellG[idx] = gg > 0 ? gg : 0;
+        cellB[idx] = bb > 0 ? bb : 0;
 
         let mat = 1;
         if (openM > 0.35) {
@@ -1560,10 +1602,11 @@ if (typeof document !== "undefined") {
           ? Math.round(Math.sin(r * 1.7 - t * 35) * 4 * gAmt)
           : 0;
       const baseY = r * CELL_H;
+      const rowOff = r * COLS;
 
       for (let c = 0; c < COLS; c += 1) {
         const sc = clamp(c + rowShiftCells, 0, COLS - 1);
-        const idx = r * COLS + sc;
+        const idx = rowOff + sc;
 
         let lr = cellR[idx];
         let lg = cellG[idx];
@@ -1571,10 +1614,10 @@ if (typeof document !== "undefined") {
         const lum = lr * 0.3 + lg * 0.59 + lb * 0.11;
         if (lum < 0.015) continue;
 
-        const v = 1 - Math.exp(-1.3 * lum);
+        const v = 1 - fastExpNeg(1.3 * lum);
         let ch = " ";
         if (glitchRng && lum > 0.07 && glitchRng() < 0.28 * gAmt) {
-          ch = SCRAMBLE[Math.floor(glitchRng() * SCRAMBLE.length)];
+          ch = SCRAMBLE[(glitchRng() * SCRAMBLE.length) | 0];
           if (glitchRng() < 0.38) {
             lr *= 0.55;
             lg *= 1.65;
@@ -1586,21 +1629,21 @@ if (typeof document !== "undefined") {
           }
         } else {
           const ramp = MATERIALS[cellMat[idx]];
-          const vLut = LEVEL_POW_LUT[clamp(Math.floor(v * 255), 0, 255)];
+          const vLut = LEVEL_POW_LUT[clamp((v * 255) | 0, 0, 255)];
           const lvl = clamp(
-            Math.floor(vLut * (ramp.length - 1) + dither[idx] * clamp(v * 25, 0, 1)),
+            (vLut * (ramp.length - 1) + dither[idx] * clamp(v * 25, 0, 1)) | 0,
             0,
             ramp.length - 1
           );
           ch = ramp[lvl];
         }
 
-        const mx = Math.max(lr, lg, lb, 1e-4);
-        const invMx = 1 / mx;
+        const mx = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
+        const invMx = 1 / (mx > 1e-4 ? mx : 1e-4);
         const scaleCol = (0.45 + 0.8 * v) * 255 * BRIGHTNESS;
-        const cr = SAT_LUT[clamp(Math.floor(lr * invMx * 255), 0, 255)] * scaleCol;
-        const cg = SAT_LUT[clamp(Math.floor(lg * invMx * 255), 0, 255)] * scaleCol;
-        const cb = SAT_LUT[clamp(Math.floor(lb * invMx * 255), 0, 255)] * scaleCol;
+        const cr = SAT_LUT[clamp((lr * invMx * 255) | 0, 0, 255)] * scaleCol;
+        const cg = SAT_LUT[clamp((lg * invMx * 255) | 0, 0, 255)] * scaleCol;
+        const cb = SAT_LUT[clamp((lb * invMx * 255) | 0, 0, 255)] * scaleCol;
 
         const mask = glyphMasks[ch];
         if (!mask) continue;
@@ -1610,7 +1653,22 @@ if (typeof document !== "undefined") {
         const glowG = cg * 0.04;
         const glowB = cb * 0.04;
 
-        if (chromaShiftPx === 0) {
+        if (chromaShiftPx === 0 && LITTLE_ENDIAN) {
+          for (let gy = 0; gy < CELL_H; gy += 1) {
+            let p32 = (baseY + gy) * WIDTH + baseX;
+            const mRow = gy * CELL_W;
+            for (let gx = 0; gx < CELL_W; gx += 1) {
+              const mv = mask[mRow + gx];
+              let r8 = (cr * mv + glowR) | 0;
+              let g8 = (cg * mv + glowG) | 0;
+              let b8 = (cb * mv + glowB) | 0;
+              if (r8 > 255) r8 = 255;
+              if (g8 > 255) g8 = 255;
+              if (b8 > 255) b8 = 255;
+              pixels32[p32++] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
+            }
+          }
+        } else if (chromaShiftPx === 0) {
           for (let gy = 0; gy < CELL_H; gy += 1) {
             let pIdx = ((baseY + gy) * WIDTH + baseX) * 4;
             const mRow = gy * CELL_W;
@@ -1652,7 +1710,6 @@ if (typeof document !== "undefined") {
     const bloomAmt = BLOOM * (0.3 + 0.7 * crimsonBlend);
     const bloomWideAmt = BLOOM_WIDE * (0.25 + 0.75 * crimsonBlend);
 
-    // Hardware bilinear downsample bloom (fast on wallpaper GPUs, zero CPU blur)
     if (bloomAmt > 0.01 || bloomWideAmt > 0.01) {
       bloomCtx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
       bloomCtx.drawImage(srcCanvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
@@ -1688,7 +1745,7 @@ if (typeof document !== "undefined") {
         for (let r = 0; r < rings.length; r += 1) {
           const aa = age - rings[r][0];
           if (aa >= 0 && aa < 0.62) {
-            const rd = 8 + 145 * Math.pow(aa, 0.72);
+            const rd = 8 + 135 * Math.pow(aa, 0.72);
             const al = Math.pow(1 - aa / 0.62, 1.4) * 0.84;
             ctx.beginPath();
             ctx.arc(rx, ry, rd, 0, Math.PI * 2);
@@ -1713,6 +1770,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     STAGES,
     MATERIALS,
+    fastExpNeg,
     nextStageIndex,
     damp,
     stepSpring,
