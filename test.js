@@ -94,14 +94,15 @@ assert.equal(sampleSharinganMask(0, 0.55, 0.55, Math.PI / 2, 0.36, adaptive, 0, 
 assert.ok(sampleSharinganMask(0, 0.55, 0.55, Math.PI / 2, 0.36, adaptive, 0, 1) > 0.9);
 assert.equal(sampleSharinganMask(0.55, 0, 0.55, 0, 0.36, adaptive, 0, 1), 0);
 
-// Tomoe stage has a solid circle line at r=0.58 and leads head-first when spinAngle decreases
+// Tomoe stage has a solid circle line at r=0.58, trails left at rest, and leads clockwise (right) when spinAngle increases
 const tomoe3 = STAGES[3];
 assert.ok(sampleSharinganMask(0, 0.58, 0.58, Math.PI / 2, 0.36, tomoe3, 0, 0) > 0.9);
-assert.ok(sampleSharinganMask(0.14, -0.56, Math.hypot(0.14, -0.56), Math.atan2(-0.56, 0.14), 0.36, tomoe3, 0, 0) > 0.8);
-// At spinAngle = -0.5, head has moved counter-clockwise to (-0.58*sin(0.5), -0.58*cos(0.5))
-const hx = 0.58 * Math.sin(-0.5);
-const hy = -0.58 * Math.cos(-0.5);
-assert.ok(sampleSharinganMask(hx, hy, 0.58, Math.atan2(hy, hx), 0.36, tomoe3, -0.5, 0) > 0.9);
+assert.ok(sampleSharinganMask(-0.14, -0.52, Math.hypot(-0.14, -0.52), Math.atan2(-0.52, -0.14), 0.36, tomoe3, 0, 0) > 0.8);
+assert.ok(sampleSharinganMask(0.14, -0.52, Math.hypot(0.14, -0.52), Math.atan2(-0.52, 0.14), 0.36, tomoe3, 0, 0) < 0.1);
+// At spinAngle = +0.5, head has moved clockwise (right) to (+0.58*sin(0.5), -0.58*cos(0.5))
+const hx = 0.58 * Math.sin(0.5);
+const hy = -0.58 * Math.cos(0.5);
+assert.ok(sampleSharinganMask(hx, hy, 0.58, Math.atan2(hy, hx), 0.36, tomoe3, 0.5, 0) > 0.9);
 
 // Itachi MS: C-curved blade bows to -x around s=0.35 and leaves crimson bays between blades
 const itachi = STAGES.find((s) => s.mode === "itachi");

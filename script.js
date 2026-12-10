@@ -262,9 +262,9 @@ function isPointInTomoe(lx, ly, angle, orbitR) {
   const headDist = Math.hypot(rx, ry + orbitR);
   let mask = 1 - sm((headDist - 0.1) / 0.025);
 
-  // Tapered comma tail curving cleanly along the orbit circle
+  // Tapered comma tail trailing counter-clockwise behind the clockwise-leading head
   const r = Math.hypot(rx, ry);
-  const theta = Math.atan2(rx, -ry);
+  const theta = Math.atan2(-rx, -ry);
   if (theta > 0 && theta < 0.68) {
     const t = theta / 0.68;
     const halfW = 0.078 * Math.pow(1 - t, 0.85) + 0.008 * (1 - t);
@@ -1027,8 +1027,8 @@ if (typeof document !== "undefined") {
       }
 
       spinVel = damp(spinVel, 0.72 + hoverBlend * 2.4, 5.5, dt);
-      // Negative spin moves each tomoe circle-head first with its tail trailing along the orbit ring
-      spinAngle -= dt * spinVel;
+      // Positive spin turns all Sharingans clockwise (to the right) with each tomoe ball leading
+      spinAngle += dt * spinVel;
 
       if (t >= nextBlinkAt && blinkElapsed < 0) {
         blinkElapsed = 0;

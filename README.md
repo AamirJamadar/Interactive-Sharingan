@@ -8,9 +8,9 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
 - **Follows your mouse instantly:** The 3D eyeball, sclera shading, iris, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag.
 - **Reacts on hover (Round ↔ Line sync):** Outside the eye it is a crimson round eye; hovering inside the eye smoothly morphs the pupil into a vertical **line slit** and speeds up rotation.
 - **Realistic blood-drop physics:** Dark venous blood pools at the lower lid, creeps down uneven skin paths, and drips off under gravity.
-- **Click to evolve:** Click anywhere on the eye (or press `Enter` / `Space`) to trigger a shockwave + glitch and switch through all 6 stages:
+- **Click to evolve (clockwise spin):** Click anywhere on the eye (or press `Enter` / `Space`) to trigger a shockwave + glitch and switch through all 6 stages — every Sharingan turns clockwise (to the right), with each tomoe ball leading on the right:
   1. **Crimson Adaptive Eye** (red round outside → red vertical line slit on hover)
-  2. **1-Tomoe Sharingan** (tomoe moving circle-head first along the orbit ring)
+  2. **1-Tomoe Sharingan**
   3. **2-Tomoe Sharingan**
   4. **3-Tomoe Sharingan**
   5. **Itachi Mangekyō Sharingan**
