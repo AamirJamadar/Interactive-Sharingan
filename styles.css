@@ -49,10 +49,10 @@ body {
   display: block;
   width: min(98vw, calc(90dvh * 880 / 720));
   aspect-ratio: 880 / 720;
-  transform: translateY(3dvh);
+  transform: translateY(3dvh) translateZ(0);
   cursor: pointer;
   touch-action: manipulation;
-  will-change: contents;
+  will-change: transform;
   -webkit-tap-highlight-color: transparent;
 }
 

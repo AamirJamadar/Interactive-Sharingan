@@ -4,8 +4,13 @@ const {
   MATERIALS,
   fastExpNeg,
   nextStageIndex,
+  computeFrameDt,
   damp,
   stepSpring,
+  createBlinkState,
+  pickBlinkCount,
+  evalBlinkClosure,
+  stepBlinkState,
   sampleBilinear,
   createTearStates,
   stepTear,
@@ -21,11 +26,11 @@ const {
   buildIris,
 } = require("./script.js");
 
-assert.equal(STAGES.length, 6);
+assert.equal(STAGES.length, 9);
 assert.equal(Object.keys(MATERIALS).length, 5);
 assert.ok(MATERIALS[4].length >= 20);
 assert.equal(nextStageIndex(0), 1);
-assert.equal(nextStageIndex(5), 0);
+assert.equal(nextStageIndex(8), 0);
 
 // Fast exponential LUT approximates Math.exp(-u) accurately
 assert.equal(fastExpNeg(0), 1);
@@ -72,11 +77,15 @@ assert.equal(sampleBilinear(grid2x2, 2, 2, 0.5, 0.5, false), 0.5);
 assert.equal(sampleBilinear(grid2x2, 2, 2, 1.5, 0.5, true), 0.5);
 
 for (const stage of STAGES) {
-  if (stage.mode === "itachi" || stage.mode === "obito") {
-    // Both MS designs have a crimson red center circle and black hub/outer ring
+  if (stage.mode === "itachi" || stage.mode === "obito" || stage.mode === "sasuke") {
+    // All MS/EMS designs have a crimson red center circle and dark outer ring
     assert.equal(sampleSharinganMask(0, 0, 0, 0, 0.36, stage, 0), 0);
     assert.ok(sampleSharinganMask(0.22, 0, 0.22, 0, 0.36, stage, 0) > 0.9);
     assert.ok(sampleSharinganMask(0.89, 0, 0.89, 0, 0.36, stage, 0) > 0.9);
+  } else if (stage.mode === "shisui" || stage.mode === "madara") {
+    // Shisui & Madara MS have a black center dot and dark outer ring
+    assert.equal(sampleSharinganMask(0, 0, 0, 0, 0.36, stage, 0), 1);
+    assert.ok(sampleSharinganMask(0.95, 0, 0.95, 0, 0.36, stage, 0) > 0.9);
   } else {
     assert.ok(sampleSharinganMask(0, 0, 0, 0, 0.36, stage, 0) > 0.9);
   }
@@ -117,6 +126,27 @@ assert.ok(sampleSharinganMask(0, 0, 0.63, Math.PI, 0.36, obito, 0) > 0.9);
 assert.ok(sampleSharinganMask(0, 0, 0.68, 0.4, 0.36, obito, 0) > 0.8);
 assert.ok(sampleSharinganMask(0, 0, 0.45, -1.0, 0.36, obito, 0) < 0.05);
 
+// Sasuke EMS: crimson 12 o'clock tip (0, -0.78), black 6 o'clock wedge (0, 0.42), black outer notch (0.75, 0)
+const sasuke = STAGES.find((s) => s.mode === "sasuke");
+assert.ok(sasuke);
+assert.ok(sampleSharinganMask(0, -0.78, 0.78, -Math.PI / 2, 0.36, sasuke, 0) < 0.1);
+assert.ok(sampleSharinganMask(0, 0.42, 0.42, Math.PI / 2, 0.36, sasuke, 0) > 0.9);
+assert.ok(sampleSharinganMask(0.75, 0, 0.75, 0, 0.36, sasuke, 0) > 0.9);
+
+// Shisui MS: black center dot, crimson ring at r=0.14, black shuriken arm at (0.1, -0.7), crimson outer bay at (0.55, -0.55)
+const shisui = STAGES.find((s) => s.mode === "shisui");
+assert.ok(shisui);
+assert.equal(sampleSharinganMask(0.14, 0, 0.14, 0, 0.36, shisui, 0), 0);
+assert.ok(sampleSharinganMask(0.1, -0.7, Math.hypot(0.1, -0.7), Math.atan2(-0.7, 0.1), 0.36, shisui, 0) > 0.8);
+assert.ok(sampleSharinganMask(0.55, -0.55, Math.hypot(0.55, -0.55), Math.atan2(-0.55, 0.55), 0.36, shisui, 0) < 0.1);
+
+// Madara MS: crimson 12 o'clock dot at (0, -0.49), black surrounding ring at (0, -0.30), outer crimson arc at (0, -0.82)
+const madara = STAGES.find((s) => s.mode === "madara");
+assert.ok(madara);
+assert.ok(sampleSharinganMask(0, -0.49, 0.49, -Math.PI / 2, 0.36, madara, 0) < 0.1);
+assert.ok(sampleSharinganMask(0, -0.3, 0.3, -Math.PI / 2, 0.36, madara, 0) > 0.9);
+assert.ok(sampleSharinganMask(0, -0.82, 0.82, -Math.PI / 2, 0.36, madara, 0) < 0.1);
+
 const veins = buildVeins(64);
 assert.equal(veins.data.length, 64 * 64);
 assert.ok(veins.data.some((v) => v > 0.2));
@@ -134,5 +164,36 @@ for (let i = 0; i < 120; i += 1) stepTear(drop, 0.05, 0);
 assert.ok(drop.phase === "slide" || drop.phase === "fall");
 for (let i = 0; i < 300; i += 1) stepTear(drop, 0.05, 0);
 assert.ok(tearPathX(100, 80, 8, 0.02, 0.4, 5) !== 100);
+
+// Multi-blink: blinks twice ~1 out of 5 times (rand01 >= 0.8) with quick inter-blink pauses
+assert.equal(pickBlinkCount(0.2), 1);
+assert.equal(pickBlinkCount(0.79), 1);
+assert.equal(pickBlinkCount(0.8), 2);
+assert.equal(pickBlinkCount(0.9), 2);
+assert.equal(evalBlinkClosure(-1), 0);
+assert.equal(evalBlinkClosure(0.085), 1);
+assert.equal(evalBlinkClosure(0.24), 0);
+
+const bState = createBlinkState();
+let tSec = 2.2;
+let startedBlinks = 0;
+let wasActive = false;
+for (let i = 0; i < 90; i += 1) {
+  stepBlinkState(bState, tSec, 0.016, 0.9);
+  const active = bState.elapsed >= 0;
+  if (active && !wasActive) startedBlinks += 1;
+  wasActive = active;
+  tSec += 0.016;
+}
+assert.equal(startedBlinks, 2);
+assert.equal(bState.remaining, 0);
+assert.ok(bState.nextAt > tSec + 2.5);
+
+// 144Hz compatibility: computeFrameDt handles sub-7ms frames, negative skew, and tab-switch clamps
+const dt144 = computeFrameDt(1000 / 144, 0);
+assert.ok(Math.abs(dt144 - 1 / 144) < 1e-6);
+assert.equal(computeFrameDt(10, 12), 0);
+assert.equal(computeFrameDt(200, 0), 0.033);
+assert.ok(Math.abs(damp(0, 10, 28, dt144) - 10 * (1 - Math.exp(-28 / 144))) < 1e-6);
 
 console.log("All Crimson Eye 3D ASCII checks passed.");

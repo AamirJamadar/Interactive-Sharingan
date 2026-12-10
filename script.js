@@ -33,6 +33,9 @@ const STAGES = [
   { name: "3-Tomoe Sharingan", mode: "tomoe", tomoeCount: 3 },
   { name: "Itachi Mangekyō Sharingan", mode: "itachi", tomoeCount: 0 },
   { name: "Obito Mangekyō Sharingan", mode: "obito", tomoeCount: 0 },
+  { name: "Sasuke Eternal Mangekyō Sharingan", mode: "sasuke", tomoeCount: 0 },
+  { name: "Shisui Mangekyō Sharingan", mode: "shisui", tomoeCount: 0 },
+  { name: "Madara Mangekyō Sharingan", mode: "madara", tomoeCount: 0 },
 ];
 
 const TEARS = [
@@ -48,12 +51,14 @@ const SAT_LUT = new Float32Array(POW_LUT_SIZE);
 const LEVEL_POW_LUT = new Float32Array(POW_LUT_SIZE);
 const POW_155_LUT = new Float32Array(POW_LUT_SIZE);
 const POW_085_LUT = new Float32Array(POW_LUT_SIZE);
+const POW_030_LUT = new Float32Array(POW_LUT_SIZE);
 for (let i = 0; i < POW_LUT_SIZE; i += 1) {
   const u = i / (POW_LUT_SIZE - 1);
   SAT_LUT[i] = Math.pow(u, SATURATION);
   LEVEL_POW_LUT[i] = Math.pow(u, 0.85);
   POW_155_LUT[i] = Math.pow(u, 1.55);
   POW_085_LUT[i] = Math.pow(u, 0.85);
+  POW_030_LUT[i] = Math.pow(u, 0.3);
 }
 
 const EXP_LUT_SIZE = 512;
@@ -169,6 +174,10 @@ function bump(t, tc, w) {
   return Math.exp(-d * d);
 }
 
+function computeFrameDt(nowMs, lastNowMs) {
+  return clamp((nowMs - lastNowMs) * 0.001, 0, 0.033);
+}
+
 function damp(current, target, lambda, dtSec) {
   if (dtSec <= 0) return current;
   return current + (target - current) * (1 - Math.exp(-lambda * dtSec));
@@ -179,6 +188,44 @@ function stepSpring(state, target, stiffness, damping, dtSec) {
   const accel = (target - state.pos) * stiffness - state.vel * damping;
   state.vel += accel * dtSec;
   state.pos += state.vel * dtSec;
+  return state;
+}
+
+function createBlinkState() {
+  return { elapsed: -1, remaining: 0, nextAt: 2.2 };
+}
+
+function pickBlinkCount(rand01) {
+  return rand01 < 0.8 ? 1 : 2;
+}
+
+function evalBlinkClosure(elapsed) {
+  if (elapsed < 0 || elapsed >= 0.24) return 0;
+  return elapsed < 0.085
+    ? smf(0, 0.085, elapsed)
+    : 1 - smf(0.085, 0.24, elapsed);
+}
+
+function stepBlinkState(state, t, dtSec, rand01) {
+  if (dtSec <= 0) return state;
+  if (t >= state.nextAt && state.elapsed < 0) {
+    if (state.remaining <= 0) {
+      state.remaining = pickBlinkCount(rand01);
+    }
+    state.elapsed = 0;
+  }
+  if (state.elapsed >= 0) {
+    state.elapsed += dtSec;
+    if (state.elapsed >= 0.24) {
+      state.elapsed = -1;
+      state.remaining = Math.max(0, state.remaining - 1);
+      if (state.remaining > 0) {
+        state.nextAt = t + 0.075 + rand01 * 0.045;
+      } else {
+        state.nextAt = t + 2.8 + rand01 * 2.5;
+      }
+    }
+  }
   return state;
 }
 
@@ -382,6 +429,153 @@ function sampleSharinganMask(
       }
     }
     return Math.max(hub, innerRing * centerRing, arm * centerRing);
+  }
+
+  if (stage.mode === "sasuke") {
+    if (rn <= 0.155) return 0;
+    const centerRing = sm((rn - 0.155) / 0.022);
+    if (rn >= 0.94) return 1;
+
+    const ca = Math.cos(-spinAngle);
+    const sa = Math.sin(-spinAngle);
+    const lx = ixNorm * ca - iyNorm * sa;
+    const ly = ixNorm * sa + iyNorm * ca;
+
+    // Three intersecting pointed vesica-piscis lenses at 0, 60, and 120 deg
+    const L = 0.94;
+    const W = 0.40;
+    const Rc = (L * L + W * W) / (2 * W);
+    const off = Rc - W;
+    let insideStar = 0;
+    let starLines = 0;
+    for (let k = 0; k < 3; k += 1) {
+      const ang = (k * Math.PI) / 3;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const u = lx * c + ly * s;
+      const v = -lx * s + ly * c;
+      const dArc = Math.hypot(Math.abs(u) + off, v) - Rc;
+      const inL = 1 - sm(dArc / 0.022);
+      const lineL = 1 - sm((Math.abs(dArc) - 0.011) / 0.011);
+      if (inL > insideStar) insideStar = inL;
+      if (lineL > starLines) starLines = lineL;
+    }
+
+    // Three inner black choku-tomoe blades pointing to 10:00, 2:00, and 6:00
+    let blades = 0;
+    const bladeAngles = [-Math.PI / 3, Math.PI / 3, Math.PI];
+    for (let k = 0; k < 3; k += 1) {
+      const ang = bladeAngles[k];
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const along = lx * s - ly * c;
+      if (along >= 0.08 && along <= 0.67) {
+        const perp = Math.abs(lx * c + ly * s);
+        const t = clamp((along - 0.14) / 0.49, 0, 1);
+        const halfW = 0.135 * Math.pow(1 - t, 0.72);
+        if (perp <= halfW + 0.022) {
+          const edge = 1 - sm((perp - halfW) / 0.02);
+          const tip = 1 - sm((along - 0.61) / 0.026);
+          const b = edge * tip;
+          if (b > blades) blades = b;
+        }
+      }
+    }
+
+    const limbus = sm((rn - 0.92) / 0.032);
+    return clamp(Math.max(1 - insideStar, starLines, blades * centerRing, limbus), 0, 1);
+  }
+
+  if (stage.mode === "shisui") {
+    if (rn <= 0.085) return 1;
+    const centerDot = 1 - sm((rn - 0.085) / 0.018);
+    if (rn <= 0.215) return centerDot;
+    const centerRing = sm((rn - 0.215) / 0.02);
+    if (rn >= 0.94) return 1;
+
+    const ca = Math.cos(-spinAngle);
+    const sa = Math.sin(-spinAngle);
+    const lx = ixNorm * ca - iyNorm * sa;
+    const ly = ixNorm * sa + iyNorm * ca;
+
+    // Central rotated square core joining all 4 pinwheel blade bases seamlessly
+    const uSq = 0.3567 * lx + 0.9342 * ly;
+    const vSq = 0.9342 * lx - 0.3567 * ly;
+    const dSq = Math.max(Math.abs(uSq), Math.abs(vSq)) - 0.295;
+    let body = 1 - sm(dSq / 0.022);
+
+    // 4 sharp concave-edged ninja pinwheel blades rotating clockwise
+    for (let k = 0; k < 4; k += 1) {
+      const ang = (k * Math.PI) / 2;
+      const c = Math.cos(ang);
+      const s = Math.sin(ang);
+      const rx = lx * c + ly * s;
+      const ry = -lx * s + ly * c;
+      if (ry < 0.05) {
+        const tL = clamp((rx + 0.38) / 0.54, 0, 1);
+        const tR = clamp((-ry - 0.38) / 0.54, 0, 1);
+        // Concave sweeping left edge (-0.38, -0.17) -> (+0.16, -0.92)
+        const dL = -0.8115 * (rx - 0.16) - 0.5843 * (ry + 0.92) + 0.032 * Math.sin(tL * Math.PI);
+        // Slightly concave step edge (+0.17, -0.38) -> (+0.16, -0.92)
+        const dR = 0.9998 * (rx - 0.16) - 0.0185 * (ry + 0.92) + 0.022 * Math.sin(tR * Math.PI);
+        const dBase = 0.27 + 0.3567 * rx + 0.9342 * ry;
+        const dBlade = Math.max(dL, dR, dBase);
+        const mBlade = 1 - sm(dBlade / 0.022);
+        if (mBlade > body) body = mBlade;
+      }
+    }
+
+    const outerRim = sm((rn - 0.90) / 0.022);
+    return clamp(Math.max(centerDot, body * centerRing, outerRim), 0, 1);
+  }
+
+  if (stage.mode === "madara") {
+    if (rn <= 0.17) return 1;
+    if (rn >= 0.945) return 1;
+
+    const span = (Math.PI * 2) / 3;
+    const orbitR = 0.49;
+    const diskRed = 1 - sm((rn - 0.53) / 0.026);
+    let crescentRed = 0;
+    let ringBlack = 0;
+    let stemBlack = 0;
+    let dotRed = 0;
+
+    for (let k = 0; k < 3; k += 1) {
+      const ang = spinAngle + k * span;
+      const cx = orbitR * Math.sin(ang);
+      const cy = -orbitR * Math.cos(ang);
+      const dCircle = Math.hypot(ixNorm - cx, iyNorm - cy);
+
+      const dot = 1 - sm((dCircle - 0.145) / 0.022);
+      const ring = 1 - sm((dCircle - 0.225) / 0.022);
+      if (dot > dotRed) dotRed = dot;
+      if (ring > ringBlack) ringBlack = ring;
+
+      // Relative angle from ang where ang=0 points to 12 o'clock (ix=0, iy=-1)
+      const rel = Math.atan2(
+        ixNorm * Math.cos(ang) + iyNorm * Math.sin(ang),
+        ixNorm * Math.sin(ang) - iyNorm * Math.cos(ang)
+      );
+      const arcAng = 1 - sm((Math.abs(rel) - 0.71) / 0.035);
+      const arcRad = sm((rn - 0.69) / 0.024) * (1 - sm((rn - 0.94) / 0.024));
+      const cVal = arcAng * arcRad;
+      if (cVal > crescentRed) crescentRed = cVal;
+
+      // Counter-clockwise black bridge linking each ring cleanly to the -60 deg gap without clipping its crescent
+      if (rel <= -0.58 && rel >= -1.16) {
+        const sAng = sm((rel + 1.16) / 0.04) * (1 - sm((rel + 0.58) / 0.04));
+        const sRad = sm((rn - 0.515) / 0.026);
+        const stVal = sAng * sRad;
+        if (stVal > stemBlack) stemBlack = stVal;
+      }
+    }
+
+    let red = Math.max(diskRed, crescentRed);
+    red *= 1 - Math.max(ringBlack, stemBlack);
+    red = Math.max(red, dotRed);
+    red *= sm((rn - 0.17) / 0.022);
+    return clamp(1 - red, 0, 1);
   }
 
   let mask = 1 - sm((rn - Math.min(pr, 0.24)) / 0.04);
@@ -721,7 +915,10 @@ function buildLashes() {
 
 if (typeof document !== "undefined") {
   const canvas = document.getElementById("eye-canvas");
-  const ctx = canvas.getContext("2d", { alpha: false });
+  // Low-latency presentation for 144Hz monitors when supported, falling back cleanly
+  const ctx =
+    canvas.getContext("2d", { alpha: false, desynchronized: true }) ||
+    canvas.getContext("2d", { alpha: false });
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const srcCanvas = document.createElement("canvas");
@@ -740,12 +937,12 @@ if (typeof document !== "undefined") {
   const bloomCanvas = document.createElement("canvas");
   bloomCanvas.width = Math.floor(WIDTH / 6);
   bloomCanvas.height = Math.floor(TOP / 6);
-  const bloomCtx = bloomCanvas.getContext("2d");
+  const bloomCtx = bloomCanvas.getContext("2d", { alpha: false });
 
   const bloomWideCanvas = document.createElement("canvas");
   bloomWideCanvas.width = Math.floor(WIDTH / 14);
   bloomWideCanvas.height = Math.floor(TOP / 14);
-  const bloomWideCtx = bloomWideCanvas.getContext("2d");
+  const bloomWideCtx = bloomWideCanvas.getContext("2d", { alpha: false });
 
   const veins = buildVeins(256);
   const iris = buildIris(128, 256);
@@ -757,18 +954,25 @@ if (typeof document !== "undefined") {
   for (let i = 0; i < dither.length; i += 1) dither[i] = ditherRng();
 
   const edgeXCol = new Float32Array(COLS);
-  const sockXCol = new Float32Array(COLS);
+  const edgeYRow = new Float32Array(ROWS);
+  const sockGrid = new Float32Array(ROWS * COLS);
+  const invSockX = 1 / (640 * SCALE * EYE_ZOOM);
+  const invSockY = 1 / (440 * SCALE * EYE_ZOOM);
   for (let c = 0; c < COLS; c += 1) {
     const px = (c + 0.5) * CELL_W;
     edgeXCol[c] = sm(Math.min(px, WIDTH - px) / (20 * SCALE));
-    sockXCol[c] = (px - EX) / (640 * SCALE * EYE_ZOOM);
   }
-  const edgeYRow = new Float32Array(ROWS);
-  const sockYRow = new Float32Array(ROWS);
   for (let r = 0; r < ROWS; r += 1) {
     const py = (r + 0.5) * CELL_H;
     edgeYRow[r] = sm(Math.min(py, TOP - py) / (20 * SCALE));
-    sockYRow[r] = (py - EY) / (440 * SCALE * EYE_ZOOM);
+    const sy = (py - EY) * invSockY;
+    const sy2 = sy * sy;
+    const rowOff = r * COLS;
+    for (let c = 0; c < COLS; c += 1) {
+      const sx = ((c + 0.5) * CELL_W - EX) * invSockX;
+      const d2 = sx * sx + sy2;
+      sockGrid[rowOff + c] = d2 >= 1.0816 ? 0 : 1 - sm((Math.sqrt(d2) - 0.5) / 0.54);
+    }
   }
 
   const colXn = new Float32Array(COLS);
@@ -844,8 +1048,7 @@ if (typeof document !== "undefined") {
   let saccadeX = 0;
   let saccadeY = 0;
   let nextSaccadeAt = 1.4;
-  let nextBlinkAt = 2.6;
-  let blinkElapsed = -1;
+  const blinkState = createBlinkState();
   let glitchTime = 0;
   let tearJolt = 0;
   const tearStates = createTearStates();
@@ -979,7 +1182,7 @@ if (typeof document !== "undefined") {
     if (document.hidden) return;
 
     const motionOff = reducedMotion.matches;
-    const dt = Math.min(0.033, Math.max(0, (now - lastNow) * 0.001));
+    const dt = computeFrameDt(now, lastNow);
     lastNow = now;
     const t = (now - startTime) * 0.001;
 
@@ -1012,8 +1215,10 @@ if (typeof document !== "undefined") {
       zoomSpring.pos = 1;
       lidSpring.pos = 0.96 + hoverBlend * 0.08;
       tearSwaySpring.pos = 0;
+      blinkState.elapsed = -1;
+      blinkState.remaining = 0;
     } else {
-      // Snappy ~28 lambda exponential damping tracks mouse immediately while keeping 60fps smoothness
+      // Snappy ~28 lambda exponential damping tracks mouse immediately across 60Hz-144Hz+ displays
       gazeX = damp(gazeX, rawGaze.yaw + saccadeX, 28, dt);
       gazeY = damp(gazeY, rawGaze.pitch + saccadeY, 28, dt);
       stepSpring(recoilXSpring, 0, 420, 28, dt);
@@ -1030,25 +1235,11 @@ if (typeof document !== "undefined") {
       // Positive spin turns all Sharingans clockwise (to the right) with each tomoe ball leading
       spinAngle += dt * spinVel;
 
-      if (t >= nextBlinkAt && blinkElapsed < 0) {
-        blinkElapsed = 0;
-        nextBlinkAt = t + 3.2 + ((now * 13) % 2400) * 0.001;
-      }
+      stepBlinkState(blinkState, t, dt, Math.random());
     }
 
-    let op = clamp(lidSpring.pos, 0.04, 1.18);
-    if (blinkElapsed >= 0) {
-      blinkElapsed += dt;
-      if (blinkElapsed >= 0.25) {
-        blinkElapsed = -1;
-      } else {
-        const b =
-          blinkElapsed < 0.09
-            ? smf(0, 0.09, blinkElapsed)
-            : 1 - smf(0.09, 0.25, blinkElapsed);
-        op *= Math.max(0.02, 1 - 0.98 * b);
-      }
-    }
+    const blinkClosure = evalBlinkClosure(blinkState.elapsed);
+    const op = clamp(lidSpring.pos, 0.04, 1.18) * Math.max(0.02, 1 - 0.98 * blinkClosure);
 
     const er = ER * zoomSpring.pos;
     const hw = HW * zoomSpring.pos;
@@ -1135,7 +1326,7 @@ if (typeof document !== "undefined") {
             const dy = isUp ? y0 - py : py - y0;
             if (dy < -2 || dy > ln) continue;
             const f = clamp(dy / Math.max(ln, 1), 0, 1);
-            const lcx = x0 + fan * ln * f * Math.pow(f, 0.3);
+            const lcx = x0 + fan * ln * f * POW_030_LUT[(f * 255) | 0];
             const lw = Math.max(0.85, isUp ? 2.9 - 2.0 * f : 2.1 - 1.4 * f);
             const c0 = clamp(Math.floor((lcx - lw * 2.2) / CELL_W), 0, COLS - 1);
             const c1 = clamp(Math.ceil((lcx + lw * 2.2) / CELL_W), 0, COLS - 1);
@@ -1169,30 +1360,43 @@ if (typeof document !== "undefined") {
     const causticCy = 0.38 - spt * 0.34;
     const cursorRefX = ex + syw * er * 0.34 + (targetCursX - EX) * 0.16;
     const cursorRefY = ey + spt * er * 0.3 + (targetCursY - EY) * 0.16;
+    const isMS =
+      stage.mode === "itachi" ||
+      stage.mode === "obito" ||
+      stage.mode === "sasuke" ||
+      stage.mode === "shisui" ||
+      stage.mode === "madara";
     const pEdgeTarget =
       stage.mode === "itachi"
         ? 0.145
         : stage.mode === "obito"
           ? 0.165
-          : Math.min(pr, stage.mode === "base" ? pr : 0.26) + 0.03;
-    const pEdgeWeight = stage.mode === "itachi" || stage.mode === "obito" ? 0.75 : 1.0;
-    const pEdgeInvW = stage.mode === "itachi" || stage.mode === "obito" ? 1 / 0.03 : 1 / 0.044;
-    const lmbStart = stage.mode === "itachi" || stage.mode === "obito" ? 0.84 : 0.72;
+          : stage.mode === "sasuke"
+            ? 0.155
+            : stage.mode === "shisui"
+              ? 0.205
+              : stage.mode === "madara"
+                ? 0.175
+                : Math.min(pr, stage.mode === "base" ? pr : 0.26) + 0.03;
+    const pEdgeWeight = isMS ? 0.75 : 1.0;
+    const pEdgeInvW = isMS ? 1 / 0.03 : 1 / 0.044;
+    const lmbStart =
+      stage.mode === "sasuke" || stage.mode === "madara"
+        ? 0.93
+        : isMS
+          ? 0.84
+          : 0.72;
     const twoPiInv = 1 / (Math.PI * 2);
 
     for (let r = 0; r < ROWS; r += 1) {
       const py = (r + 0.5) * CELL_H;
       const edgeY = edgeYRow[r];
-      const sockY = sockYRow[r];
-      const sockY2 = sockY * sockY;
       const rowOffset = r * COLS;
       const checkTearsRow = doTears && py > EY - 40;
 
       for (let c = 0; c < COLS; c += 1) {
         const idx = rowOffset + c;
-        const sockX = sockXCol[c];
-        const sockDist2 = sockX * sockX + sockY2;
-        const sock = sockDist2 >= 1.0816 ? 0 : 1 - sm((Math.sqrt(sockDist2) - 0.5) / 0.54);
+        const sock = sockGrid[idx];
 
         const inX = colInX[c];
         const upY = colUpY[c];
@@ -1287,8 +1491,6 @@ if (typeof document !== "undefined") {
           const iy = ly - sy * 0.055;
           const distI = Math.sqrt(ix * ix + iy * iy);
           const rn = distI * invIrR;
-          let theta = Math.atan2(iy, ix);
-          if (theta < 0) theta += Math.PI * 2;
           inIrisVal = (1 - sm((rn - 0.97) / 0.052)) * front;
 
           const lsx = sx * 0.76 + lx * 0.24;
@@ -1331,6 +1533,8 @@ if (typeof document !== "undefined") {
           let irGrn = 0;
           let irBlu = 0;
           if (inIrisVal > 0.01) {
+            let theta = Math.atan2(iy, ix);
+            if (theta < 0) theta += Math.PI * 2;
             const ixn = ix * invIrR;
             const iyn = iy * invIrR;
             const inPup = sampleSharinganMask(
@@ -1665,19 +1869,28 @@ if (typeof document !== "undefined") {
         const glowB = cb * 0.04;
 
         if (chromaShiftPx === 0 && LITTLE_ENDIAN) {
+          const glowR8 = glowR > 255 ? 255 : glowR | 0;
+          const glowG8 = glowG > 255 ? 255 : glowG | 0;
+          const glowB8 = glowB > 255 ? 255 : glowB | 0;
+          const glow32 = ALPHA_MASK | (glowB8 << 16) | (glowG8 << 8) | glowR8;
+          let pRow = baseY * WIDTH + baseX;
           for (let gy = 0; gy < CELL_H; gy += 1) {
-            let p32 = (baseY + gy) * WIDTH + baseX;
             const mRow = gy * CELL_W;
-            for (let gx = 0; gx < CELL_W; gx += 1) {
+            for (let gx = 0; gx < 4; gx += 1) {
               const mv = mask[mRow + gx];
-              let r8 = (cr * mv + glowR) | 0;
-              let g8 = (cg * mv + glowG) | 0;
-              let b8 = (cb * mv + glowB) | 0;
-              if (r8 > 255) r8 = 255;
-              if (g8 > 255) g8 = 255;
-              if (b8 > 255) b8 = 255;
-              pixels32[p32++] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
+              if (mv === 0) {
+                pixels32[pRow + gx] = glow32;
+              } else {
+                let r8 = (cr * mv + glowR) | 0;
+                let g8 = (cg * mv + glowG) | 0;
+                let b8 = (cb * mv + glowB) | 0;
+                if (r8 > 255) r8 = 255;
+                if (g8 > 255) g8 = 255;
+                if (b8 > 255) b8 = 255;
+                pixels32[pRow + gx] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
+              }
             }
+            pRow += WIDTH;
           }
         } else if (chromaShiftPx === 0) {
           for (let gy = 0; gy < CELL_H; gy += 1) {
@@ -1720,7 +1933,6 @@ if (typeof document !== "undefined") {
     const bloomWideAmt = BLOOM_WIDE * (0.25 + 0.75 * crimsonBlend);
 
     if (bloomAmt > 0.01 || bloomWideAmt > 0.01) {
-      bloomCtx.clearRect(0, 0, bloomCanvas.width, bloomCanvas.height);
       bloomCtx.drawImage(srcCanvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
       ctx.globalCompositeOperation = "lighter";
       if (bloomAmt > 0.01) {
@@ -1728,7 +1940,6 @@ if (typeof document !== "undefined") {
         ctx.drawImage(bloomCanvas, 0, 0, WIDTH, TOP);
       }
       if (bloomWideAmt > 0.01) {
-        bloomWideCtx.clearRect(0, 0, bloomWideCanvas.width, bloomWideCanvas.height);
         bloomWideCtx.drawImage(
           bloomCanvas,
           0,
@@ -1781,8 +1992,13 @@ if (typeof module !== "undefined" && module.exports) {
     MATERIALS,
     fastExpNeg,
     nextStageIndex,
+    computeFrameDt,
     damp,
     stepSpring,
+    createBlinkState,
+    pickBlinkCount,
+    evalBlinkClosure,
+    stepBlinkState,
     sampleBilinear,
     createTearStates,
     stepTear,
