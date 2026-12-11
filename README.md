@@ -7,8 +7,8 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
 ## What It Does
 - **Follows your mouse instantly:** The 3D eyeball, sclera shading, deeper two-layer iris parallax, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag, plus natural blinking (with 1-in-5 double blinks).
 - **Reacts on hover & Chakra Surge:** Outside the eye it is a crimson round eye; hovering inside morphs the pupil into a vertical **line slit** and speeds up rotation. Fast mouse whips or a rapid double-click trigger a **Chakra Surge** that flares sclera blood vessels and accelerates the iris pulse.
-- **Realistic blood-drop physics:** Dark venous blood pools at the lower lid, creeps down uneven skin paths, and drips off under gravity.
-- **Click or scroll to evolve (clockwise spin):** Left-click / scroll down / `Enter` steps forward, right-click / scroll up / `ArrowLeft` steps backward (or append `?auto=20` to auto-evolve every 20s) through all 9 stages — every Sharingan turns clockwise (to the right), with each tomoe ball leading on the right:
+- **Realistic curved blood-drop paths:** Dark venous blood pools across the inner tear duct and lower lid pockets, weaves down four distinct curved skin contours (never straight lines), and cycles paths under gravity.
+- **Click or scroll to evolve (clockwise spin):** Left-click / scroll down / `Enter` steps forward, right-click / scroll up / `ArrowLeft` steps backward (or append `?auto=20` to auto-evolve every 20s) through all 11 stages — every Sharingan turns clockwise (to the right), with each tomoe ball leading on the right:
   1. **Crimson Adaptive Eye** (red round outside → red vertical line slit on hover)
   2. **1-Tomoe Sharingan**
   3. **2-Tomoe Sharingan**
@@ -18,6 +18,8 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
   7. **Sasuke Eternal Mangekyō Sharingan**
   8. **Shisui Mangekyō Sharingan**
   9. **Madara Mangekyō Sharingan**
+  10. **Indra Mangekyō Sharingan**
+  11. **Izuna Mangekyō Sharingan**
 - **144 FPS & 144 Hz Wallpaper-ready:** Renders `19,800` ASCII cells (`880×720`) via LUT-accelerated `Uint32` rasterization and a `desynchronized` GPU compositor layer at native **144 FPS** on **144 Hz** monitors (scaling smoothly with 60–240 Hz displays), uses zero sound and zero external CDN requests, sits slightly lowered in the viewport for desktop balance, and pauses automatically when hidden.
 
 ---

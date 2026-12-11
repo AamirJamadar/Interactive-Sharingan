@@ -29,15 +29,15 @@ const {
   buildIris,
 } = require("./script.js");
 
-assert.equal(STAGES.length, 9);
+assert.equal(STAGES.length, 11);
 assert.equal(Object.keys(MATERIALS).length, 5);
 assert.ok(MATERIALS[2].length >= 30);
 assert.ok(MATERIALS[3].length >= 16);
 assert.ok(MATERIALS[4].length >= 40);
 assert.equal(nextStageIndex(0), 1);
-assert.equal(nextStageIndex(8), 0);
-assert.equal(nextStageIndex(0, 9, -1), 8);
-assert.equal(nextStageIndex(3, 9, -1), 2);
+assert.equal(nextStageIndex(10), 0);
+assert.equal(nextStageIndex(0, 11, -1), 10);
+assert.equal(nextStageIndex(3, 11, -1), 2);
 assert.equal(parseAutoEvolveSeconds(""), 0);
 assert.equal(parseAutoEvolveSeconds("?auto=1"), 0);
 assert.equal(parseAutoEvolveSeconds("?auto=20"), 20);
@@ -94,8 +94,16 @@ for (const stage of STAGES) {
     assert.equal(sampleSharinganMask(0, 0, 0, 0, 0.36, stage, 0), 0);
     assert.ok(sampleSharinganMask(0.22, 0, 0.22, 0, 0.36, stage, 0) > 0.9);
     assert.ok(sampleSharinganMask(0.89, 0, 0.89, 0, 0.36, stage, 0) > 0.9);
-  } else if (stage.mode === "shisui" || stage.mode === "madara") {
-    // Shisui & Madara MS have a black center dot and dark outer ring
+  } else if (stage.mode === "izuna") {
+    assert.equal(sampleSharinganMask(0, 0, 0, 0, 0.36, stage, 0), 0);
+    assert.ok(sampleSharinganMask(0.35, 0, 0.35, 0, 0.36, stage, 0) > 0.9);
+    assert.ok(sampleSharinganMask(0.94, 0, 0.94, 0, 0.36, stage, 0) > 0.9);
+  } else if (
+    stage.mode === "shisui" ||
+    stage.mode === "madara" ||
+    stage.mode === "indra"
+  ) {
+    // Black center pupil & dark outer ring
     assert.equal(sampleSharinganMask(0, 0, 0, 0, 0.36, stage, 0), 1);
     assert.ok(sampleSharinganMask(0.95, 0, 0.95, 0, 0.36, stage, 0) > 0.9);
   } else {
@@ -157,7 +165,21 @@ const madara = STAGES.find((s) => s.mode === "madara");
 assert.ok(madara);
 assert.ok(sampleSharinganMask(0, -0.49, 0.49, -Math.PI / 2, 0.36, madara, 0) < 0.1);
 assert.ok(sampleSharinganMask(0, -0.3, 0.3, -Math.PI / 2, 0.36, madara, 0) > 0.9);
-assert.ok(sampleSharinganMask(0, -0.82, 0.82, -Math.PI / 2, 0.36, madara, 0) < 0.1);
+
+// Indra MS: single black spiral coil winding outward from center bulb across red iris
+const indra = STAGES.find((s) => s.mode === "indra");
+assert.ok(indra);
+assert.equal(sampleSharinganMask(0, -0.19, 0.19, -Math.PI / 2, 0.36, indra, 0), 0);
+assert.ok(sampleSharinganMask(0, -0.365, 0.365, -Math.PI / 2, 0.36, indra, 0) > 0.9);
+assert.ok(sampleSharinganMask(0, -0.52, 0.52, -Math.PI / 2, 0.36, indra, 0) < 0.1);
+assert.ok(sampleSharinganMask(0, -0.66, 0.66, -Math.PI / 2, 0.36, indra, 0) > 0.9);
+
+// Izuna MS: crimson center dot (0,0), solid black hub (0.35,0), 12 o'clock bar (0,-0.78), 6 o'clock crimson arc (0,0.78)
+const izuna = STAGES.find((s) => s.mode === "izuna");
+assert.ok(izuna);
+assert.ok(sampleSharinganMask(0, -0.78, 0.78, -Math.PI / 2, 0.36, izuna, 0) > 0.9);
+assert.ok(sampleSharinganMask(0, 0.78, 0.78, Math.PI / 2, 0.36, izuna, 0) < 0.1);
+assert.ok(sampleSharinganMask(0.7, -0.35, Math.hypot(0.7, -0.35), Math.atan2(-0.35, 0.7), 0.36, izuna, 0) < 0.1);
 
 const veins = buildVeins(64);
 assert.equal(veins.data.length, 64 * 64);
@@ -167,7 +189,7 @@ const iris = buildIris(32, 64);
 assert.equal(iris.fib.length, 32 * 64);
 assert.ok(iris.coll.some((v) => v > 0.8));
 
-// Blood drop physics: pool -> slide -> pinch-off fall (drag-bounded) -> respawn cleanly
+// Multi-route non-straight blood paths diverge cleanly across routes 0..3
 const tears = createTearStates();
 assert.equal(tears.length, 4);
 assert.ok(tears[0].lxn < -0.6); // primary weeping stream begins near inner tear duct
@@ -177,7 +199,9 @@ for (let i = 0; i < 120; i += 1) stepTear(drop, 0.05, 0);
 assert.ok(drop.phase === "slide" || drop.phase === "fall");
 for (let i = 0; i < 300; i += 1) stepTear(drop, 0.05, 0);
 assert.ok(drop.dropVel >= 0 && drop.dropVel < 800);
-assert.ok(tearPathX(100, 80, 8, 0.02, 0.4, 5) !== 100);
+const routesX = [0, 1, 2, 3].map((r) => tearPathX(100, 120, 8, 0.02, 0.4, 0, r));
+assert.equal(new Set(routesX.map((x) => Math.round(x))).size, 4);
+assert.ok(routesX.every((x) => Math.abs(x - 100) > 8));
 
 // Multi-blink: blinks twice ~1 out of 5 times (rand01 >= 0.8) with quick inter-blink pauses
 assert.equal(pickBlinkCount(0.2), 1);

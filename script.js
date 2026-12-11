@@ -36,13 +36,15 @@ const STAGES = [
   { name: "Sasuke Eternal Mangekyō Sharingan", mode: "sasuke", tomoeCount: 0 },
   { name: "Shisui Mangekyō Sharingan", mode: "shisui", tomoeCount: 0 },
   { name: "Madara Mangekyō Sharingan", mode: "madara", tomoeCount: 0 },
+  { name: "Indra Mangekyō Sharingan", mode: "indra", tomoeCount: 0 },
+  { name: "Izuna Mangekyō Sharingan", mode: "izuna", tomoeCount: 0 },
 ];
 
 const TEARS = [
-  [-0.64, 0.2, 32.0, 7.5, 0.022, 0.35, 1.08, 225],
-  [0.24, 0.85, 35.0, -8.5, 0.021, 1.55, 1.15, 240],
-  [-0.26, 1.65, 31.0, 8.0, 0.024, 2.55, 1.02, 210],
-  [-0.82, 2.45, 29.0, -6.0, 0.023, 0.95, 0.95, 195],
+  [-0.68, 0.2, 32.0, 8.2, 0.022, 0.35, 1.08, 225, 0],
+  [0.26, 0.85, 35.0, -9.0, 0.021, 1.55, 1.15, 240, 1],
+  [-0.22, 1.65, 31.0, 8.6, 0.024, 2.55, 1.02, 210, 2],
+  [0.62, 2.45, 29.0, -7.2, 0.023, 0.95, 0.95, 195, 3],
 ];
 
 // Fast LUTs to eliminate per-cell Math.pow and Math.exp calls inside render()
@@ -76,7 +78,7 @@ function fastExpNeg(u) {
 }
 
 function createTearStates() {
-  return TEARS.map(([lxn, delay, speed, camp, cfreq, ph, sc, maxLen], i) => ({
+  return TEARS.map(([lxn, delay, speed, camp, cfreq, ph, sc, maxLen, route], i) => ({
     lxn,
     delay,
     speed,
@@ -85,6 +87,7 @@ function createTearStates() {
     ph,
     sc,
     maxLen,
+    route: route ?? (i % 4),
     phase: i === 0 || i === 2 ? "slide" : "pool",
     pool: i === 0 || i === 2 ? 1 : clamp(1 - delay * 0.28, 0.12, 0.92),
     len: i === 0 ? 78 : i === 2 ? 26 : 0,
@@ -143,19 +146,33 @@ function stepTear(tear, dtSec, jolt = 0) {
     tear.dropY = 0;
     tear.dropVel = 0;
     tear.trailFade = 1;
+    // Rotate flow route on respawn so the same eye pocket weaves down fresh contours
+    tear.route = ((tear.route || 0) + 1) % 4;
+    tear.ph = (tear.ph + 1.15) % (Math.PI * 2);
   }
   return tear;
 }
 
-function tearPathX(x0, dy, camp, cfreq, ph, sway) {
+function tearPathX(x0, dy, camp, cfreq, ph, sway, route = 0) {
   const d = Math.max(dy, 0);
-  const meander =
-    camp *
-    (Math.sin(d * cfreq + ph) +
-      0.42 * Math.sin(d * cfreq * 2.35 + ph * 1.9) +
-      0.16 * Math.sin(d * cfreq * 4.9 + ph * 0.7));
-  const cheekDrift = -Math.sign(camp || 1) * Math.min(7, d * 0.018);
-  return x0 + meander + cheekDrift + sway * clamp(d / 150, 0, 1.5);
+  const w1 = Math.sin(d * cfreq + ph);
+  const w2 = Math.sin(d * cfreq * 2.35 + ph * 1.9);
+  const w3 = Math.sin(d * cfreq * 4.9 + ph * 0.7);
+  let bend = 0;
+  if (route === 0) {
+    const u = Math.min(d / 190, 1.35);
+    bend = 22 * Math.sin(u * Math.PI * 0.92) + 0.065 * d;
+  } else if (route === 1) {
+    const u = Math.min(d / 210, 1.3);
+    bend = -28 * Math.sin(u * Math.PI * 0.85) - 0.04 * d;
+  } else if (route === 2) {
+    bend = -0.14 * d + 1.55 * camp * (w1 + 0.65 * w2 + 0.25 * w3);
+  } else {
+    const dir = camp >= 0 ? 1 : -1;
+    bend = dir * (0.00052 * d * d + 14 * Math.sin(d * 0.014));
+  }
+  const ripple = camp * (w1 + 0.45 * w2 + 0.18 * w3);
+  return x0 + bend + ripple + sway * clamp(d / 150, 0, 1.5);
 }
 
 function nextStageIndex(current, total = STAGES.length, delta = 1) {
@@ -609,6 +626,53 @@ function sampleSharinganMask(
     red = Math.max(red, dotRed);
     red *= sm((rn - 0.17) / 0.022);
     return clamp(1 - red, 0, 1);
+  }
+
+  if (stage.mode === "indra") {
+    if (rn <= 0.085) return 1;
+    if (rn >= 0.915) return 1;
+    // Single uniform Archimedean black spiral winding clockwise outward from the center bulb
+    const r0 = 0.07;
+    const pitch = 0.295;
+    const u = (((theta - spinAngle + Math.PI * 0.5) / (Math.PI * 2)) % 1 + 1) % 1;
+    const nEst = Math.floor((rn - r0) / pitch);
+    let minDist = Infinity;
+    for (let dn = -1; dn <= 1; dn += 1) {
+      const n = nEst + dn;
+      if (n < 0) continue;
+      const rc = r0 + pitch * (n + u);
+      const d = Math.abs(rn - rc);
+      if (d < minDist) minDist = d;
+    }
+    const dot = 1 - sm((rn - 0.085) / 0.018);
+    const coil = 1 - sm((minDist - 0.036) / 0.018);
+    const outerRim = sm((rn - 0.895) / 0.022);
+    return clamp(Math.max(dot, coil, outerRim), 0, 1);
+  }
+
+  if (stage.mode === "izuna") {
+    if (rn <= 0.09) return 0;
+    if (rn >= 0.915) return 1;
+    const centerEdge = sm((rn - 0.09) / 0.018);
+    if (rn <= 0.615) return centerEdge;
+
+    let bar = 0;
+    const span = (Math.PI * 2) / 3;
+    for (let k = 0; k < 3; k += 1) {
+      const ang = spinAngle + k * span;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      // Bold parallel-sided bars matching center circle visual diameter
+      const along = ixNorm * sa - iyNorm * ca;
+      if (along > 0.45) {
+        const perp = Math.abs(ixNorm * ca + iyNorm * sa);
+        const edge = 1 - sm((perp - 0.165) / 0.02);
+        if (edge > bar) bar = edge;
+      }
+    }
+    const innerHub = 1 - sm((rn - 0.635) / 0.022);
+    const outerRim = sm((rn - 0.895) / 0.022);
+    return clamp(Math.max(innerHub * centerEdge, bar, outerRim), 0, 1);
   }
 
   let mask = 1 - sm((rn - Math.min(pr, 0.24)) / 0.04);
@@ -1443,23 +1507,32 @@ if (typeof document !== "undefined") {
       stage.mode === "obito" ||
       stage.mode === "sasuke" ||
       stage.mode === "shisui" ||
-      stage.mode === "madara";
+      stage.mode === "madara" ||
+      stage.mode === "indra" ||
+      stage.mode === "izuna";
     const pEdgeTarget =
       stage.mode === "itachi"
         ? 0.145
         : stage.mode === "obito"
           ? 0.165
-          : stage.mode === "sasuke"
+          : stage.mode === "indra"
+            ? 0.085
+            : stage.mode === "sasuke"
             ? 0.155
-            : stage.mode === "shisui"
-              ? 0.205
-              : stage.mode === "madara"
-                ? 0.175
-                : Math.min(pr, stage.mode === "base" ? pr : 0.26) + 0.03;
+            : stage.mode === "izuna"
+              ? 0.09
+              : stage.mode === "shisui"
+                ? 0.205
+                : stage.mode === "madara"
+                  ? 0.175
+                  : Math.min(pr, stage.mode === "base" ? pr : 0.26) + 0.03;
     const pEdgeWeight = isMS ? 0.75 : 1.0;
     const pEdgeInvW = isMS ? 1 / 0.03 : 1 / 0.044;
     const lmbStart =
-      stage.mode === "sasuke" || stage.mode === "madara"
+      stage.mode === "sasuke" ||
+      stage.mode === "madara" ||
+      stage.mode === "indra" ||
+      stage.mode === "izuna"
         ? 0.93
         : isMS
           ? 0.84
@@ -1820,7 +1893,8 @@ if (typeof document !== "undefined") {
                 trState.camp,
                 trState.cfreq,
                 trState.ph,
-                tearSwaySpring.pos
+                tearSwaySpring.pos,
+                trState.route
               );
               const fr = clamp(dy / Math.max(ln, 1), 0, 1);
               // Drains from upper rim downward during fall while pinching near the droplet neck
@@ -1861,17 +1935,16 @@ if (typeof document !== "undefined") {
             const hy = y0 + dropY;
             const ry = 17.5 * sc * stretch;
             if (Math.abs(py - hy) < ry * 1.35) {
-              const fallExcess = Math.max(0, dropY - trState.maxLen);
               const hx =
                 tearPathX(
                   x0,
-                  Math.min(dropY, trState.maxLen),
+                  dropY,
                   trState.camp,
                   trState.cfreq,
                   trState.ph,
-                  tearSwaySpring.pos
-                ) +
-                tearSwaySpring.pos * clamp(fallExcess / 180, 0, 0.85);
+                  tearSwaySpring.pos,
+                  trState.route
+                );
               // Asymmetric pendant teardrop contour: tapered upper neck (~25%), full belly (~68%)
               const relY = clamp((py - (hy - ry)) / (2 * ry), 0, 1);
               const bulbShape = Math.sin(Math.pow(relY, 0.78) * Math.PI);
