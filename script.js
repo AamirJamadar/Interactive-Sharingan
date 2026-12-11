@@ -19,9 +19,9 @@ const BLOOM_WIDE = 0.22;
 
 const MATERIALS = {
   1: " .'`^,:;-~=+*xX#%@", // orbital skin & folds
-  2: " .'`^,:;~-=+*coO0Q#%@", // wet bone-white sclera
-  3: " .,:;!|/\\i+*#%@", // bloodshot veins & dark blood
-  4: " .'`^,:;-~=+*ixvcoO0MW&%#@", // concave iris & retina
+  2: " .'`^,:;~-_+<>r!/\\vcznoes*xO0DQ8#%@", // wet bone-white sclera
+  3: " .,:;~-=+*rxvoO8#%@", // bloodshot veins & liquid blood
+  4: " .'`^,:;-~_=+<>i!|/\\()rxvcuznseatmwkO0QGB8MW&%#@", // concave iris & retina
   5: " .:-=+xX#%@", // lashes, lid rim, stitches
 };
 const SCRAMBLE = "01@$%&*#!/?\\|<>";
@@ -39,10 +39,10 @@ const STAGES = [
 ];
 
 const TEARS = [
-  [-0.22, 0.35, 34.0, 8.5, 0.022, 0.4, 1.08, 230],
-  [0.27, 1.15, 31.0, -9.5, 0.019, 1.7, 1.0, 205],
-  [-0.68, 2.05, 28.0, 7.0, 0.025, 2.8, 0.94, 185],
-  [-0.46, 2.85, 30.0, -6.5, 0.023, 0.9, 0.88, 195],
+  [-0.64, 0.2, 32.0, 7.5, 0.022, 0.35, 1.08, 225],
+  [0.24, 0.85, 35.0, -8.5, 0.021, 1.55, 1.15, 240],
+  [-0.26, 1.65, 31.0, 8.0, 0.024, 2.55, 1.02, 210],
+  [-0.82, 2.45, 29.0, -6.0, 0.023, 0.95, 0.95, 195],
 ];
 
 // Fast LUTs to eliminate per-cell Math.pow and Math.exp calls inside render()
@@ -85,10 +85,10 @@ function createTearStates() {
     ph,
     sc,
     maxLen,
-    phase: i === 0 ? "slide" : "pool",
-    pool: i === 0 ? 1 : clamp(1 - delay * 0.28, 0.05, 0.9),
-    len: i === 0 ? 44 : 0,
-    dropY: i === 0 ? 44 : 0,
+    phase: i === 0 || i === 2 ? "slide" : "pool",
+    pool: i === 0 || i === 2 ? 1 : clamp(1 - delay * 0.28, 0.12, 0.92),
+    len: i === 0 ? 78 : i === 2 ? 26 : 0,
+    dropY: i === 0 ? 78 : i === 2 ? 26 : 0,
     dropVel: 0,
     trailFade: 1,
     age: 0,
@@ -100,40 +100,43 @@ function stepTear(tear, dtSec, jolt = 0) {
   tear.age += dtSec;
 
   if (tear.phase === "pool") {
-    tear.pool += dtSec * (0.42 + jolt * 0.35);
+    const swellPulse = 0.85 + 0.3 * Math.sin(tear.age * 3.1 + tear.ph);
+    tear.pool += dtSec * (0.46 * swellPulse + jolt * 0.48);
     if (tear.pool >= 1) {
       tear.pool = 1;
       tear.phase = "slide";
-      tear.len = 2;
-      tear.dropY = 2;
-      tear.dropVel = tear.speed * 0.45;
+      tear.len = 3;
+      tear.dropY = 3;
+      tear.dropVel = tear.speed * 0.55;
       tear.trailFade = 1;
     }
     return tear;
   }
 
   if (tear.phase === "slide") {
-    const creep =
-      0.62 +
-      0.48 * Math.pow(0.5 + 0.5 * Math.sin(tear.age * 2.4 + tear.ph), 1.6);
-    const accel =
-      (tear.speed * creep + jolt * 38) * (0.7 + 0.5 * (tear.len / tear.maxLen));
-    tear.dropVel = damp(tear.dropVel, accel, 5, dtSec);
+    // Surface tension stick-slip pulses along skin pores before heavy release
+    const tension = Math.pow(0.5 + 0.5 * Math.sin(tear.age * 2.6 + tear.ph), 2.1);
+    const creep = 0.42 + 0.86 * tension;
+    const weightGain = 0.58 + 0.72 * (tear.len / tear.maxLen);
+    const accel = (tear.speed * creep + jolt * 46) * weightGain;
+    tear.dropVel = damp(tear.dropVel, accel, 5.5, dtSec);
     tear.len += tear.dropVel * dtSec;
     tear.dropY = tear.len;
 
     if (tear.len >= tear.maxLen) {
       tear.phase = "fall";
-      tear.dropVel = Math.max(tear.dropVel, 32);
+      tear.dropVel = Math.max(tear.dropVel * 1.18, 42);
     }
     return tear;
   }
 
-  tear.dropVel += 460 * dtSec;
+  // Gravity acceleration with quadratic viscous/air drag after pinch-off
+  const drag = Math.min(0.85, (tear.dropVel * 0.0012)) * tear.dropVel;
+  tear.dropVel += (540 - drag) * dtSec;
   tear.dropY += tear.dropVel * dtSec;
-  tear.trailFade = Math.max(0, tear.trailFade - dtSec * 0.48);
+  tear.trailFade = Math.max(0, tear.trailFade - dtSec * 0.42);
 
-  if (tear.dropY > 520 && tear.trailFade <= 0.01) {
+  if (tear.dropY > 540 && tear.trailFade <= 0.01) {
     tear.phase = "pool";
     tear.pool = 0;
     tear.len = 0;
@@ -148,12 +151,27 @@ function tearPathX(x0, dy, camp, cfreq, ph, sway) {
   const d = Math.max(dy, 0);
   const meander =
     camp *
-    (Math.sin(d * cfreq + ph) + 0.42 * Math.sin(d * cfreq * 2.35 + ph * 1.9));
-  return x0 + meander + sway * clamp(d / 160, 0, 1.5);
+    (Math.sin(d * cfreq + ph) +
+      0.42 * Math.sin(d * cfreq * 2.35 + ph * 1.9) +
+      0.16 * Math.sin(d * cfreq * 4.9 + ph * 0.7));
+  const cheekDrift = -Math.sign(camp || 1) * Math.min(7, d * 0.018);
+  return x0 + meander + cheekDrift + sway * clamp(d / 150, 0, 1.5);
 }
 
-function nextStageIndex(current, total = STAGES.length) {
-  return (current + 1) % total;
+function nextStageIndex(current, total = STAGES.length, delta = 1) {
+  return (((current + delta) % total) + total) % total;
+}
+
+function parseAutoEvolveSeconds(search) {
+  if (!search) return 0;
+  const raw = Number(new URLSearchParams(search).get("auto"));
+  return Number.isFinite(raw) && raw >= 2 ? raw : 0;
+}
+
+function computeWhipSurge(currentSurge, dx, dy) {
+  const dist = Math.hypot(dx, dy);
+  if (dist <= 45) return currentSurge;
+  return clamp(currentSurge + clamp((dist - 45) / 260, 0, 0.72), 0, 1);
 }
 
 function clamp(v, lo, hi) {
@@ -189,6 +207,21 @@ function stepSpring(state, target, stiffness, damping, dtSec) {
   state.vel += accel * dtSec;
   state.pos += state.vel * dtSec;
   return state;
+}
+
+function computeIrisParallax(lx, ly, sx, sy, invIrR, out = {}) {
+  // Shallow front Sharingan plane vs deeper anterior-chamber iris fibers
+  const ix = lx - sx * 0.028;
+  const iy = ly - sy * 0.028;
+  const fix = lx - sx * 0.145;
+  const fiy = ly - sy * 0.145;
+  out.ix = ix;
+  out.iy = iy;
+  out.rn = Math.sqrt(ix * ix + iy * iy) * invIrR;
+  out.fix = fix;
+  out.fiy = fiy;
+  out.fRn = Math.sqrt(fix * fix + fiy * fiy) * invIrR;
+  return out;
 }
 
 function createBlinkState() {
@@ -1051,6 +1084,11 @@ if (typeof document !== "undefined") {
   const blinkState = createBlinkState();
   let glitchTime = 0;
   let tearJolt = 0;
+  let surgeLevel = 0;
+  let lastClickAt = -10;
+  let lastWheelAt = -10;
+  const autoEvolveSec = parseAutoEvolveSeconds(window.location.search);
+  let nextAutoAt = autoEvolveSec > 0 ? autoEvolveSec : Infinity;
   const tearStates = createTearStates();
   const clicks = [];
 
@@ -1072,10 +1110,7 @@ if (typeof document !== "undefined") {
   }
 
   function updateAria() {
-    canvas.setAttribute(
-      "aria-label",
-      `Sharingans: ${STAGES[stageIndex].name}. Click or press Enter to awaken next stage.`
-    );
+    canvas.dataset.stage = STAGES[stageIndex].name;
   }
 
   function scheduleStaticRender() {
@@ -1084,10 +1119,23 @@ if (typeof document !== "undefined") {
     }
   }
 
-  function triggerClick(cx, cy) {
-    stageIndex = nextStageIndex(stageIndex);
-    updateAria();
+  function canvasCoords(e) {
+    refreshRect();
+    return [
+      ((e.clientX - canvasRect.left) / (canvasRect.width || WIDTH)) * WIDTH,
+      ((e.clientY - canvasRect.top) / (canvasRect.height || TOP)) * TOP,
+    ];
+  }
+
+  function triggerClick(cx, cy, delta = 1) {
     const tSec = (performance.now() - startTime) * 0.001;
+    if (!reducedMotion.matches && tSec - lastClickAt < 0.36) {
+      surgeLevel = 1;
+    }
+    lastClickAt = tSec;
+    if (autoEvolveSec > 0) nextAutoAt = tSec + autoEvolveSec;
+    stageIndex = nextStageIndex(stageIndex, STAGES.length, delta);
+    updateAria();
     clicks.push({ t: tSec, x: cx, y: cy });
     if (clicks.length > 4) clicks.shift();
 
@@ -1111,8 +1159,12 @@ if (typeof document !== "undefined") {
     const px = ((clientX - canvasRect.left) / w) * WIDTH;
     const py = ((clientY - canvasRect.top) / h) * TOP;
     const prevX = targetCursX;
+    const prevY = targetCursY;
     targetCursX = px;
     targetCursY = py;
+    if (!reducedMotion.matches) {
+      surgeLevel = computeWhipSurge(surgeLevel, px - prevX, py - prevY);
+    }
     tearSwaySpring.vel += clamp((px - prevX) * 0.08, -8, 8);
     pointerInside =
       clientX >= canvasRect.left &&
@@ -1124,16 +1176,34 @@ if (typeof document !== "undefined") {
   }
 
   canvas.addEventListener("click", (e) => {
-    refreshRect();
-    const px = ((e.clientX - canvasRect.left) / (canvasRect.width || WIDTH)) * WIDTH;
-    const py = ((e.clientY - canvasRect.top) / (canvasRect.height || TOP)) * TOP;
-    triggerClick(px, py);
+    const [px, py] = canvasCoords(e);
+    triggerClick(px, py, 1);
   });
 
+  canvas.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    const [px, py] = canvasCoords(e);
+    triggerClick(px, py, -1);
+  });
+
+  window.addEventListener(
+    "wheel",
+    (e) => {
+      const tSec = (performance.now() - startTime) * 0.001;
+      if (tSec - lastWheelAt < 0.18 || Math.abs(e.deltaY) < 4) return;
+      lastWheelAt = tSec;
+      triggerClick(EX, EY, e.deltaY > 0 ? 1 : -1);
+    },
+    { passive: true }
+  );
+
   canvas.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === "Enter" || e.key === " " || e.key === "ArrowRight") {
       e.preventDefault();
-      triggerClick(EX, EY);
+      triggerClick(EX, EY, 1);
+    } else if (e.key === "ArrowLeft" || e.key === "Backspace") {
+      e.preventDefault();
+      triggerClick(EX, EY, -1);
     }
   });
 
@@ -1217,7 +1287,11 @@ if (typeof document !== "undefined") {
       tearSwaySpring.pos = 0;
       blinkState.elapsed = -1;
       blinkState.remaining = 0;
+      surgeLevel = 0;
     } else {
+      if (autoEvolveSec > 0 && t >= nextAutoAt) {
+        triggerClick(EX, EY, 1);
+      }
       // Snappy ~28 lambda exponential damping tracks mouse immediately across 60Hz-144Hz+ displays
       gazeX = damp(gazeX, rawGaze.yaw + saccadeX, 28, dt);
       gazeY = damp(gazeY, rawGaze.pitch + saccadeY, 28, dt);
@@ -1227,11 +1301,12 @@ if (typeof document !== "undefined") {
       stepSpring(lidSpring, 0.96 + hoverBlend * 0.1, 340, 28, dt);
       stepSpring(tearSwaySpring, 0, 56, 6, dt);
       tearJolt = damp(tearJolt, 0, 6, dt);
+      surgeLevel = damp(surgeLevel, 0, 1.35, dt);
       for (let ti = 0; ti < tearStates.length; ti += 1) {
         stepTear(tearStates[ti], dt, tearJolt);
       }
 
-      spinVel = damp(spinVel, 0.72 + hoverBlend * 2.4, 5.5, dt);
+      spinVel = damp(spinVel, 0.72 + hoverBlend * 2.4 + surgeLevel * 3.8, 5.5, dt);
       // Positive spin turns all Sharingans clockwise (to the right) with each tomoe ball leading
       spinAngle += dt * spinVel;
 
@@ -1239,6 +1314,9 @@ if (typeof document !== "undefined") {
     }
 
     const blinkClosure = evalBlinkClosure(blinkState.elapsed);
+    if (!motionOff && blinkClosure > 0.72) {
+      tearJolt = Math.max(tearJolt, (blinkClosure - 0.72) * 1.6);
+    }
     const op = clamp(lidSpring.pos, 0.04, 1.18) * Math.max(0.02, 1 - 0.98 * blinkClosure);
 
     const er = ER * zoomSpring.pos;
@@ -1256,13 +1334,13 @@ if (typeof document !== "undefined") {
       gazeY +
       (motionOff ? 0 : 0.008 * Math.cos(t * 4.3) + 0.003 * Math.sin(t * 9.7));
 
-    const beatCycle = (t * (1.06 + hoverBlend * 0.32)) % 1;
+    const beatCycle = (t * (1.06 + hoverBlend * 0.32 + surgeLevel * 0.95)) % 1;
     const dBeat1 = (beatCycle - 0.08) / 0.055;
     const dBeat2 = (beatCycle - 0.28) / 0.07;
     const hb = (fastExpNeg(dBeat1 * dBeat1) + 0.62 * fastExpNeg(dBeat2 * dBeat2)) * crimsonBlend;
     const dr =
       (0.1 + hoverBlend * 0.08) * (1 - crimsonBlend) +
-      (0.42 + hoverBlend * 0.3) * crimsonBlend;
+      Math.min(1.0, 0.42 + hoverBlend * 0.28 + surgeLevel * 0.56) * crimsonBlend;
 
     const near = clamp(1.1 - Math.hypot(targetCursX - EX, targetCursY - EY) / er, 0, 1);
     const hippus = motionOff ? 0 : 0.018 * Math.sin(t * 2.1) + 0.009 * Math.sin(t * 4.7);
@@ -1345,21 +1423,21 @@ if (typeof document !== "undefined") {
     for (let i = 0; i < tearStates.length; i += 1) {
       const tx0 = ex + tearStates[i].lxn * hw;
       tearBaseX[i] = tx0;
-      tearBaseY[i] = lidAtX(tx0, ex, ey, er, hw, op, pitch).loY + 2;
+      tearBaseY[i] = lidAtX(tx0, ex, ey, er, hw, op, pitch).loY + 0.6;
     }
 
     const doTears = crimsonBlend > 0.02;
     const invEr = 1 / er;
     const invIrR = 1 / irR;
     const lights = computeCorneaLights(ex, ey, er, yaw, pitch);
-    const invHl1Rx = 1 / (26.5 * lights.scaleX);
-    const invHl1Ry = 1 / (14.5 * lights.scaleY);
-    const invHl2Rx = 1 / (8.5 * lights.scaleX);
-    const invHl2Ry = 1 / (7.2 * lights.scaleY);
+    const invHl1Rx = 1 / (22.5 * lights.scaleX);
+    const invHl1Ry = 1 / (12.5 * lights.scaleY);
+    const invHl2Rx = 1 / (6.8 * lights.scaleX);
+    const invHl2Ry = 1 / (5.8 * lights.scaleY);
     const causticCx = 0.34 - syw * 0.38;
     const causticCy = 0.38 - spt * 0.34;
-    const cursorRefX = ex + syw * er * 0.34 + (targetCursX - EX) * 0.16;
-    const cursorRefY = ey + spt * er * 0.3 + (targetCursY - EY) * 0.16;
+    const cursorRefX = ex + syw * er * 0.32 + er * 0.14 + (targetCursX - EX) * 0.14;
+    const cursorRefY = ey + spt * er * 0.28 - er * 0.14 + (targetCursY - EY) * 0.14;
     const isMS =
       stage.mode === "itachi" ||
       stage.mode === "obito" ||
@@ -1387,6 +1465,7 @@ if (typeof document !== "undefined") {
           ? 0.84
           : 0.72;
     const twoPiInv = 1 / (Math.PI * 2);
+    const irisPx = { ix: 0, iy: 0, rn: 0, fix: 0, fiy: 0, fRn: 0 };
 
     for (let r = 0; r < ROWS; r += 1) {
       const py = (r + 0.5) * CELL_H;
@@ -1425,36 +1504,38 @@ if (typeof document !== "undefined") {
         let sb = 0;
 
         if (sock > 0.005) {
-          const dUb = (ud - 24) / 21;
-          const dUf = (ud - 50) / 9;
-          const dBr = (ud - 91) / 32;
-          const dLb = (ld - 24) / 19.6;
-          const dLt = (ld - 52) / 11.2;
+          const dUb = (ud - 24) / 23;
+          const dUf = (ud - 52) / 11;
+          const dBr = (ud - 91) / 34;
+          const dLb = (ld - 26) / 24;
+          const dLt = (ld - 60) / 14;
           const ub = fastExpNeg(dUb * dUb) * am;
           const uf = fastExpNeg(dUf * dUf) * am;
           const br = fastExpNeg(dBr * dBr) * am;
           const lb = fastExpNeg(dLb * dLb) * am;
           const lt = fastExpNeg(dLt * dLt) * am;
-          const dCrease = Math.min(Math.abs(dUp), Math.abs(dLo)) / 7.7;
+          const dCrease = Math.min(Math.abs(dUp), Math.abs(dLo)) / 6.8;
           let sk =
-            (0.055 + 0.24 * ub + 0.14 * br + 0.2 * lb) *
+            (0.072 + 0.26 * ub + 0.16 * br + 0.25 * lb) *
             sock *
-            (0.72 + 0.55 * skin.fbm[idx]) *
-            (1 - 0.8 * uf) *
-            (1 - 0.64 * lt) *
-            (1 - 0.9 * fastExpNeg(dCrease * dCrease));
+            (0.74 + 0.52 * skin.fbm[idx]) *
+            (1 - 0.65 * uf) *
+            (1 - 0.48 * lt) *
+            (1 - 0.8 * fastExpNeg(dCrease * dCrease));
           const dBnc = Math.max(0, Math.max(ud, ld)) / 70;
           const bnc = fastExpNeg(dBnc * dBnc) * am * (0.28 + 0.55 * dr);
 
           sr = sk * (0.94 + 0.65 * bnc);
-          sg = sk * (0.74 - 0.2 * bnc);
-          sb = sk * (0.78 - 0.24 * bnc);
+          sg = sk * (0.72 - 0.18 * bnc);
+          sb = sk * (0.76 - 0.22 * bnc);
 
-          const dWl = (ld - 3.8) / 3.4;
-          const wlGain = fastExpNeg(dWl * dWl) * am * (0.38 + 0.48 * op) * (1 - openM);
-          sr += wlGain * 1.25;
-          sg += wlGain * 0.24;
-          sb += wlGain * 0.26;
+          const dWl = (ld - 3.2) / 3.2;
+          const wlGain = fastExpNeg(dWl * dWl) * am * (0.34 + 0.45 * op) * (1 - openM);
+          const dUwl = (ud - 2.6) / 2.6;
+          const uwlGain = fastExpNeg(dUwl * dUwl) * am * 0.35 * (1 - openM);
+          sr += (wlGain * 1.18 + uwlGain * 0.92);
+          sg += (wlGain * 0.26 + uwlGain * 0.44);
+          sb += (wlGain * 0.28 + uwlGain * 0.46);
 
           const cv = skin.cracks[idx] * sock * (0.2 + 0.38 * dr) * crimsonBlend;
           if (cv > 0.005) {
@@ -1487,10 +1568,8 @@ if (typeof document !== "undefined") {
           const lz = spt * sy + cpt * tz1;
           const front = lz > 0 ? 1 : 0;
 
-          const ix = lx - sx * 0.055;
-          const iy = ly - sy * 0.055;
-          const distI = Math.sqrt(ix * ix + iy * iy);
-          const rn = distI * invIrR;
+          computeIrisParallax(lx, ly, sx, sy, invIrR, irisPx);
+          const { ix, iy, rn, fix, fiy, fRn } = irisPx;
           inIrisVal = (1 - sm((rn - 0.97) / 0.052)) * front;
 
           const lsx = sx * 0.76 + lx * 0.24;
@@ -1500,33 +1579,37 @@ if (typeof document !== "undefined") {
           const rimRaw = clamp(0.45 * lsx + 0.35 * lsy + 0.35 * lsz, 0, 1);
           const rimL = rimRaw * rimRaw;
           const dotPow = POW_085_LUT[(dotL * 255) | 0];
+          const scleraDetail =
+            1 + 0.09 * (skin.fbm[idx] - 0.5) + 0.04 * Math.sin(lx * 24 + ly * 18);
           const sl =
-            (0.32 + 0.96 * dotPow + 0.14 * rimL) *
-            (0.6 + 0.4 * sz) *
-            colSlEdge[c];
+            (0.36 + 0.62 * dotPow + 0.18 * rimL) *
+            (0.66 + 0.34 * sz) *
+            colSlEdge[c] *
+            scleraDetail;
 
           const vu = clamp((lx * 0.92 + 1) * 0.5 * (veins.size - 1), 0, veins.size - 1);
           const vv = clamp((ly * 0.92 + 1) * 0.5 * (veins.size - 1), 0, veins.size - 1);
-          const vr = sm((Math.sqrt(lx * lx + ly * ly) - (0.62 - 0.24 * dr)) / 0.18);
+          const vr = sm((Math.sqrt(lx * lx + ly * ly) - (0.6 - 0.24 * dr)) / 0.18);
           veinVal =
             sampleBilinear(veins.data, veins.size, veins.size, vu, vv, false) *
             front *
-            (0.32 + 0.92 * dr) *
+            (0.36 + 0.94 * dr) *
             vr;
 
-          const wm = 1 - 0.12 * (1 - dotL) - 0.17 * dr * (1 - sz);
-          const dLao = (rn - 1.01) / 0.085;
-          const lao = 1 - 0.56 * fastExpNeg(dLao * dLao);
-          let scR = sl * (1.06 + 0.54 * veinVal) * lao;
-          let scG = sl * wm * (1.0 - 0.84 * veinVal) * lao;
-          let scB = sl * wm * (0.96 - 0.87 * veinVal) * lao;
+          const cornerWarm = 0.08 * (1 - colSlEdge[c]) + 0.06 * colCarX[c];
+          const wm = 1 - 0.1 * (1 - dotL) - cornerWarm - 0.16 * dr * (1 - sz);
+          const dLao = (rn - 1.0) / 0.08;
+          const lao = 1 - 0.64 * fastExpNeg(dLao * dLao);
+          let scR = sl * (1.03 + 0.58 * veinVal) * lao;
+          let scG = sl * wm * (0.98 - 0.86 * veinVal) * lao;
+          let scB = sl * wm * (0.94 - 0.89 * veinVal) * lao;
 
-          const car = colCarX[c] * (1 - sm(Math.abs(py - midY) / (52 * SCALE)));
+          const car = colCarX[c] * (1 - sm(Math.abs(py - midY) / (46 * SCALE)));
           if (car > 0.005) {
-            const ccScale = 0.5 + 0.5 * dotL;
-            scR = scR * (1 - car) + 1.45 * ccScale * car;
-            scG = scG * (1 - car) + 0.26 * ccScale * car;
-            scB = scB * (1 - car) + 0.28 * ccScale * car;
+            const ccScale = 0.48 + 0.52 * dotL;
+            scR = scR * (1 - car) + 1.38 * ccScale * car;
+            scG = scG * (1 - car) + 0.28 * ccScale * car;
+            scB = scB * (1 - car) + 0.32 * ccScale * car;
           }
 
           let irRed = 0;
@@ -1547,79 +1630,89 @@ if (typeof document !== "undefined") {
               spinAngle,
               hoverBlend
             );
-            let pEdge = 0;
-            if (stage.mode !== "slit" && !(isHumanStage && hoverBlend > 0.35)) {
-              const dPe = (rn - pEdgeTarget) * pEdgeInvW;
-              pEdge =
-                fastExpNeg(dPe * dPe) *
-                pEdgeWeight *
-                (isHumanStage ? 1 - hoverBlend : 1);
-            }
-            const ur = clamp((rn - pr) / Math.max(1 - pr, 0.08), 0, 1);
-            const fy = ur * (iris.nr - 1);
-            const fx = theta * twoPiInv * iris.nt;
-            const fib = sampleBilinear(iris.fib, iris.nt, iris.nr, fx, fy, true);
-            const coll = sampleBilinear(iris.coll, iris.nt, iris.nr, fx, fy, true);
-            const cry = sampleBilinear(iris.crypt, iris.nt, iris.nr, fx, fy, true);
-            const fur = sampleBilinear(iris.fur, iris.nt, iris.nr, fx, fy, true);
-
-            const cst = clamp(0.7 + 0.88 * (ixn * 0.56 + iyn * 0.58), 0.44, 1.66);
-            const dCax = (ixn - causticCx) / 0.38;
-            const dCay = (iyn - causticCy) / 0.34;
-            const caustic = fastExpNeg(dCax * dCax + dCay * dCay) * 0.38;
-            const lmb = 1 - 0.88 * sm((rn - lmbStart) / 0.16);
-
-            let rip = 0;
-            for (let k = 0; k < clicks.length; k += 1) {
-              const ag = t - clicks[k].t;
-              if (ag >= 0 && ag < 0.85) {
-                const dRp = (rn - ag * 1.9) / 0.09;
-                rip += fastExpNeg(dRp * dRp) * (1 - ag / 0.85);
+            if (inPup < 0.995) {
+              const fixn = fix * invIrR;
+              const fiyn = fiy * invIrR;
+              let fTheta = Math.atan2(fiy, fix);
+              if (fTheta < 0) fTheta += Math.PI * 2;
+              const dPupSh = (fRn - (pr + 0.02)) / 0.1;
+              const chamberAO = fastExpNeg(dPupSh * dPupSh) * Math.min(1, Math.abs(sx) + Math.abs(sy));
+              let pEdge = 0;
+              if (stage.mode !== "slit" && !(isHumanStage && hoverBlend > 0.35)) {
+                const dPe = (rn - pEdgeTarget) * pEdgeInvW;
+                pEdge =
+                  fastExpNeg(dPe * dPe) *
+                  pEdgeWeight *
+                  (isHumanStage ? 1 - hoverBlend : 1);
               }
+              const ur = clamp((fRn - pr) / Math.max(1 - pr, 0.08), 0, 1);
+              const fy = ur * (iris.nr - 1);
+              const fx = fTheta * twoPiInv * iris.nt;
+              const fib = sampleBilinear(iris.fib, iris.nt, iris.nr, fx, fy, true);
+              const coll = sampleBilinear(iris.coll, iris.nt, iris.nr, fx, fy, true);
+              const cry = sampleBilinear(iris.crypt, iris.nt, iris.nr, fx, fy, true);
+              const fur = sampleBilinear(iris.fur, iris.nt, iris.nr, fx, fy, true);
+
+              const cst = clamp(0.7 + 0.88 * (fixn * 0.56 + fiyn * 0.58), 0.44, 1.66);
+              const dCax = (fixn - causticCx) / 0.38;
+              const dCay = (fiyn - causticCy) / 0.34;
+              const caustic = fastExpNeg(dCax * dCax + dCay * dCay) * 0.38;
+              const lmb = 1 - 0.88 * sm((rn - lmbStart) / 0.16);
+
+              let rip = 0;
+              for (let k = 0; k < clicks.length; k += 1) {
+                const ag = t - clicks[k].t;
+                if (ag >= 0 && ag < 0.85) {
+                  const dRp = (rn - ag * 1.9) / 0.09;
+                  rip += fastExpNeg(dRp * dRp) * (1 - ag / 0.85);
+                }
+              }
+
+              const hoverWave =
+                hoverBlend > 0.05
+                  ? hoverBlend * 0.14 * (0.5 + 0.5 * Math.sin(rn * 14 - t * 6.5))
+                  : 0;
+
+              const radialMicro = 0.08 * Math.sin(fTheta * 53 + fRn * 24);
+              let fire =
+                0.24 +
+                0.96 * fib +
+                0.72 * fib * fib +
+                0.78 * coll +
+                caustic +
+                hoverWave +
+                radialMicro;
+              fire *= (1 - 0.76 * cry) * (1 - 0.36 * fur) * lmb * cst;
+              fire *= 1 + 0.35 * hb + hoverBlend * 0.22 + surgeLevel * 0.42;
+              fire += 1.08 * pEdge * (0.72 + 0.48 * hb);
+              fire += 0.75 * rip;
+              const hot = clamp((fire - 0.9) * 0.72, 0, 1);
+
+              const hRed = fire * 0.92 + coll * 0.12;
+              const hGrn = fire * 0.54 + coll * 0.14;
+              const hBlu = fire * 0.26 + coll * 0.04;
+
+              const cRed = fire * 2.68;
+              const cGrn =
+                fire * (0.13 + 0.4 * hot + 0.22 * coll * cst + caustic * 0.28) +
+                0.55 * rip;
+              const cBlu = fire * (0.08 + 0.13 * hot) + 0.35 * rip;
+
+              const keep = (1 - inPup) * (1 - 0.32 * chamberAO);
+              irRed = (hRed + (cRed - hRed) * crimsonBlend) * keep;
+              irGrn = (hGrn + (cGrn - hGrn) * crimsonBlend) * keep;
+              irBlu = (hBlu + (cBlu - hBlu) * crimsonBlend) * keep;
             }
-
-            const hoverWave =
-              hoverBlend > 0.05
-                ? hoverBlend * 0.14 * (0.5 + 0.5 * Math.sin(rn * 14 - t * 6.5))
-                : 0;
-
-            let fire =
-              0.42 +
-              0.82 * fib +
-              0.62 * fib * fib +
-              0.74 * coll +
-              caustic +
-              hoverWave;
-            fire *= (1 - 0.66 * cry) * (1 - 0.28 * fur) * lmb * cst;
-            fire *= 1 + 0.35 * hb + hoverBlend * 0.22;
-            fire += 1.08 * pEdge * (0.72 + 0.48 * hb);
-            fire += 0.75 * rip;
-            const hot = clamp((fire - 0.9) * 0.72, 0, 1);
-
-            const hRed = fire * 0.92 + coll * 0.12;
-            const hGrn = fire * 0.54 + coll * 0.14;
-            const hBlu = fire * 0.26 + coll * 0.04;
-
-            const cRed = fire * 2.68;
-            const cGrn =
-              fire * (0.13 + 0.4 * hot + 0.22 * coll * cst + caustic * 0.28) +
-              0.55 * rip;
-            const cBlu = fire * (0.08 + 0.13 * hot) + 0.35 * rip;
-
-            const keep = 1 - inPup;
-            irRed = (hRed + (cRed - hRed) * crimsonBlend) * keep;
-            irGrn = (hGrn + (cGrn - hGrn) * crimsonBlend) * keep;
-            irBlu = (hBlu + (cBlu - hBlu) * crimsonBlend) * keep;
           }
 
           erCol = scR + (irRed - scR) * inIrisVal;
           egCol = scG + (irGrn - scG) * inIrisVal;
           ebCol = scB + (irBlu - scB) * inIrisVal;
 
-          const uShU = clamp(1 - dUp / 52, 0, 1);
-          const uShL = clamp(1 - dLo / 18, 0, 1);
-          const shU = 1 - 0.74 * POW_155_LUT[(uShU * 255) | 0];
-          const shL = 1 - 0.32 * POW_155_LUT[(uShL * 255) | 0];
+          const uShU = clamp(1 - dUp / 56, 0, 1);
+          const uShL = clamp(1 - dLo / 20, 0, 1);
+          const shU = 1 - 0.78 * POW_155_LUT[(uShU * 255) | 0];
+          const shL = 1 - 0.36 * POW_155_LUT[(uShL * 255) | 0];
           const sh = shU * shL;
           erCol *= sh;
           egCol *= sh;
@@ -1629,25 +1722,27 @@ if (typeof document !== "undefined") {
           const hy0 = py - lights.hl1Y;
           const rHx = (hx0 * 0.85 - hy0 * 0.53) * invHl1Rx;
           const rHy = (hx0 * 0.53 + hy0 * 0.85) * invHl1Ry;
-          const domeFade = sm((sz - 0.14) / 0.62);
-          const hl1 = fastExpNeg((rHx * rHx + rHy * rHy) * 0.92);
+          const domeFade = sm((sz - 0.16) / 0.6);
+          const hl1 = fastExpNeg((rHx * rHx + rHy * rHy) * 1.12);
           const dHl2x = (px - lights.hl2X) * invHl2Rx;
           const dHl2y = (py - lights.hl2Y) * invHl2Ry;
-          const hl2 = fastExpNeg((dHl2x * dHl2x + dHl2y * dHl2y) * 0.85);
-          const dMen = (dLo - 3.2) / 2.4;
+          const hl2 = fastExpNeg((dHl2x * dHl2x + dHl2y * dHl2y) * 1.05);
+          const dMen = (dLo - 2.8) / 2.3;
           const meniscus =
             fastExpNeg(dMen * dMen) *
-            (0.32 + 0.68 * colSlEdge[c]) *
-            (0.45 + 0.25 * Math.sin(px * 0.14 + yaw * 4));
+            (0.34 + 0.66 * colSlEdge[c]) *
+            (0.46 + 0.24 * Math.sin(px * 0.14 + yaw * 4));
+          const dUpMen = (dUp - 2.4) / 2.0;
+          const upMeniscus = fastExpNeg(dUpMen * dUpMen) * (0.28 + 0.5 * colSlEdge[c]);
           const hcx = px - cursorRefX;
           const hcy = py - cursorRefY;
           const hc =
-            fastExpNeg((hcx * hcx + hcy * hcy) / 92) *
-            (0.28 + 0.55 * hoverBlend);
+            fastExpNeg((hcx * hcx + hcy * hcy) / 36) *
+            (0.18 + 0.38 * hoverBlend);
 
           const hls =
-            (hl1 * 1.55 + hl2 * 0.85 + hc) * shU * domeFade +
-            meniscus * 0.55 * shL;
+            (hl1 * 1.62 + hl2 * 0.88 + hc) * shU * domeFade +
+            (meniscus * 0.58 * shL + upMeniscus * 0.32);
           const hSoft = clamp(hls * 0.38, 0, 0.72);
           const hAtten = 1 - hSoft * 0.45;
           erCol = erCol * hAtten + hls * 0.96;
@@ -1678,14 +1773,16 @@ if (typeof document !== "undefined") {
 
         let tearVal = 0;
         let tearSpec = 0;
+        let tearScatter = 0;
         let tearRimShadow = 0;
         if (checkTearsRow) {
           if (inX) {
-            const dPl = (py - loY - 2.5) / 5.2;
-            const pl = fastExpNeg(dPl * dPl) * colSp[c] * 0.85;
+            const ductPocket = fastExpNeg(Math.pow((xn + 0.72) / 0.24, 2)) * 0.55;
+            const dPl = (py - loY - 2.0) / (4.4 + ductPocket * 4.0);
+            const pl = fastExpNeg(dPl * dPl) * (colSp[c] * 0.75 + ductPocket) * 0.85;
             if (pl > tearVal) tearVal = pl * (0.72 + 0.28 * Math.sin(xn * 18));
-            const dSpl = (py - loY - 1.2) / 1.5;
-            const spl = fastExpNeg(dSpl * dSpl) * colSp[c] * 0.5;
+            const dSpl = (py - loY - 1.0) / 1.4;
+            const spl = fastExpNeg(dSpl * dSpl) * (colSp[c] * 0.45 + ductPocket * 0.35);
             if (spl > tearSpec) tearSpec = spl;
           }
           for (let ti = 0; ti < tearStates.length; ti += 1) {
@@ -1696,15 +1793,20 @@ if (typeof document !== "undefined") {
             const dy = py - y0;
 
             if (trState.phase === "pool") {
-              const pRad = (3.5 + 5.5 * sm(trState.pool)) * sc;
-              if (Math.abs(px - x0) <= pRad * 1.2 && Math.abs(dy) <= pRad) {
-                const dp = Math.hypot((px - x0) / pRad, dy / (pRad * 0.72));
-                const pv = sm(1 - (dp - 0.45) / 0.55) * sm(trState.pool);
+              const poolFill = sm(trState.pool);
+              const pRadX = (4.8 + 7.2 * poolFill) * sc;
+              const pRadY = (2.8 + 4.4 * poolFill) * sc;
+              if (Math.abs(px - x0) <= pRadX * 1.3 && Math.abs(dy) <= pRadY * 1.4) {
+                const dp = Math.hypot((px - x0) / pRadX, dy / pRadY);
+                const pv = sm(1 - (dp - 0.35) / 0.65) * poolFill * 0.92;
                 if (pv > tearVal) tearVal = pv;
-                const dPsx = (px - (x0 - pRad * 0.28)) / 2.2;
-                const dPsy = (py - (y0 - pRad * 0.22)) / 1.8;
-                const pSpec = fastExpNeg(dPsx * dPsx + dPsy * dPsy) * sm(trState.pool);
-                if (pSpec * 1.15 > tearSpec) tearSpec = pSpec * 1.15;
+                if (dp < 1.15 && dy > 0 && pv * 0.45 > tearScatter) {
+                  tearScatter = pv * 0.45 * clamp(dy / pRadY, 0, 1);
+                }
+                const dPsx = (px - (x0 - pRadX * 0.26)) / (2.0 * sc);
+                const dPsy = (py - (y0 - pRadY * 0.12)) / (1.5 * sc);
+                const pSpec = fastExpNeg(dPsx * dPsx + dPsy * dPsy) * poolFill * 0.85;
+                if (pSpec > tearSpec) tearSpec = pSpec;
               }
               continue;
             }
@@ -1721,51 +1823,85 @@ if (typeof document !== "undefined") {
                 tearSwaySpring.pos
               );
               const fr = clamp(dy / Math.max(ln, 1), 0, 1);
-              const bWave = 0.5 + 0.5 * Math.sin(dy * 0.14 - trState.age * 1.6 + trState.ph);
-              const bead = 0.28 * bWave * bWave * bWave;
-              const tw = (2.1 + 1.4 * (1 - fr) + 2.4 * bead) * sc;
-              if (Math.abs(px - cxl) < tw * 2.4) {
-                const distNorm = Math.abs(px - cxl) / tw;
-                const tr =
-                  fastExpNeg(distNorm * distNorm) *
-                  (0.58 + 0.34 * fr) *
-                  trailAlpha *
-                  (1 - 0.28 * sm((py - (TOP - 80)) / 60));
-                if (tr > tearVal) tearVal = tr;
-                const dSpt = (px - (cxl - tw * 0.32)) / 1.4;
-                const spt2 = fastExpNeg(dSpt * dSpt);
-                if (spt2 * (0.28 + 0.32 * bead) * trailAlpha > tearSpec) {
-                  tearSpec = spt2 * (0.28 + 0.32 * bead) * trailAlpha;
+              // Drains from upper rim downward during fall while pinching near the droplet neck
+              const drainFade =
+                trState.phase === "fall"
+                  ? clamp(trailAlpha * 1.45 - (1 - fr) * 0.65, 0, 1)
+                  : 1;
+              if (drainFade > 0.02) {
+                const bWave =
+                  0.5 + 0.5 * Math.sin(dy * 0.13 - trState.age * 2.1 + trState.ph);
+                const bead = 0.42 * bWave * bWave * bWave;
+                const tw =
+                  (3.6 + 1.8 * (1 - fr) * (1 - fr) + 3.8 * bead) *
+                  sc *
+                  (0.48 + 0.52 * drainFade);
+                if (Math.abs(px - cxl) < tw * 2.4) {
+                  const distNorm = Math.abs(px - cxl) / tw;
+                  const tr =
+                    fastExpNeg(distNorm * distNorm) *
+                    (0.72 + 0.34 * fr + 0.24 * bead) *
+                    drainFade *
+                    (1 - 0.22 * sm((py - (TOP - 80)) / 60));
+                  if (tr > tearVal) tearVal = tr;
+                  const sctT = tr * (0.34 + 0.38 * clamp((px - cxl) / tw, 0, 1));
+                  if (sctT > tearScatter) tearScatter = sctT;
+                  const dSpt = (px - (cxl - tw * 0.28)) / 2.2;
+                  const spt2 = fastExpNeg(dSpt * dSpt) * (0.32 + 0.38 * bead) * drainFade;
+                  if (spt2 > tearSpec) tearSpec = spt2;
                 }
               }
             }
 
             const dropY = trState.dropY;
             const stretch =
-              trState.phase === "fall" ? 1 + clamp(trState.dropVel / 320, 0, 0.55) : 1;
+              trState.phase === "fall"
+                ? 1 + clamp(trState.dropVel / 290, 0, 0.68)
+                : 1 + clamp(dropY / Math.max(trState.maxLen, 1), 0, 1) * 0.16;
             const hy = y0 + dropY;
-            const ry = 12.6 * sc * stretch;
-            if (Math.abs(py - hy) < ry * 1.4) {
-              const hx = tearPathX(
-                x0,
-                Math.min(dropY, trState.maxLen),
-                trState.camp,
-                trState.cfreq,
-                trState.ph,
-                tearSwaySpring.pos
-              );
+            const ry = 17.5 * sc * stretch;
+            if (Math.abs(py - hy) < ry * 1.35) {
+              const fallExcess = Math.max(0, dropY - trState.maxLen);
+              const hx =
+                tearPathX(
+                  x0,
+                  Math.min(dropY, trState.maxLen),
+                  trState.camp,
+                  trState.cfreq,
+                  trState.ph,
+                  tearSwaySpring.pos
+                ) +
+                tearSwaySpring.pos * clamp(fallExcess / 180, 0, 0.85);
+              // Asymmetric pendant teardrop contour: tapered upper neck (~25%), full belly (~68%)
               const relY = clamp((py - (hy - ry)) / (2 * ry), 0, 1);
-              const rx = (6.2 + 3.6 * Math.sin(Math.sqrt(relY) * Math.PI * 0.85)) * sc;
-              const dh = Math.hypot((px - hx) / rx, (py - hy) / ry);
-              if (dh < 1.35) {
-                const headV = sm(1 - (dh - 0.52) / 0.52) * 1.1;
+              const bulbShape = Math.sin(Math.pow(relY, 0.78) * Math.PI);
+              const rx =
+                ((3.2 + 10.2 * bulbShape) * sc) / Math.sqrt(stretch);
+              const dxDrop = (px - hx) / rx;
+              const dyDrop = (py - hy) / ry;
+              const dh = Math.hypot(dxDrop, dyDrop);
+              if (dh < 1.32) {
+                const headV = sm(1 - (dh - 0.58) / 0.42) * 1.15;
                 if (headV > tearVal) tearVal = headV;
-                const dRim = (dh - 0.96) / 0.16;
-                const rim = fastExpNeg(dRim * dRim) * 0.55;
+                // Subsurface ruby refraction glow inside lower-right bulge
+                const subGlow =
+                  clamp(dxDrop * 0.45 + dyDrop * 0.72 + 0.28, 0, 1) *
+                  sm(1 - dh / 1.04) *
+                  0.95;
+                if (subGlow > tearScatter) tearScatter = subGlow;
+                // Cast skin shadow beneath/right of bulging drop
+                const dShX = (px - (hx + rx * 0.24)) / (rx * 1.12);
+                const dShY = (py - (hy + ry * 0.22)) / (ry * 1.05);
+                const shDist = Math.hypot(dShX, dShY);
+                const rim =
+                  shDist >= 0.72
+                    ? fastExpNeg(Math.pow((shDist - 1.02) / 0.24, 2)) * 0.62
+                    : 0;
                 if (rim > tearRimShadow) tearRimShadow = rim;
-                const dSx = (px - (hx - rx * 0.3)) / (2.3 * sc);
-                const dSy = (py - (hy - ry * 0.24)) / (2.9 * sc);
-                const headS = fastExpNeg(dSx * dSx + dSy * dSy) * 1.55;
+                // Crisp wet meniscus highlight spanning >= 0.8 cell width so glints never vanish between cols
+                const dSx = (px - (hx - rx * 0.24)) / (3.3 * sc);
+                const dSy = (py - (hy - ry * 0.04)) / (3.8 * sc);
+                const headS = fastExpNeg(dSx * dSx + dSy * dSy) * 1.12;
                 if (headS > tearSpec) tearSpec = headS;
               }
             }
@@ -1775,14 +1911,26 @@ if (typeof document !== "undefined") {
         if (tearVal > 0.02 || tearRimShadow > 0.02) {
           tearVal *= crimsonBlend;
           tearSpec *= crimsonBlend;
+          tearScatter *= crimsonBlend;
           tearRimShadow *= crimsonBlend;
           const tm = clamp(tearVal, 0, 1);
-          const contactDark = 1 - clamp(tearRimShadow, 0, 0.65);
-          const bloodDepth = 0.55 + 0.45 * (1 - tm * 0.45);
-          const baseScale = contactDark * (1 - tm * 0.96);
-          rr = rr * baseScale + tearVal * 1.58 * bloodDepth + tearSpec * 1.75;
-          gg = gg * baseScale + tearVal * 0.045 * bloodDepth + tearSpec * 1.7;
-          bb = bb * baseScale + tearVal * 0.055 * bloodDepth + tearSpec * 1.78;
+          const contactDark = 1 - clamp(tearRimShadow, 0, 0.7);
+          // Rich venous dark core + glowing crimson subsurface refraction
+          const coreAbsorb = 0.56 + 0.44 * (1 - tm * 0.54);
+          const rubyGlow = clamp(tearScatter, 0, 1);
+          const baseScale = contactDark * (1 - tm * 0.98);
+          rr =
+            rr * baseScale +
+            tearVal * (1.38 * coreAbsorb + 0.64 * rubyGlow) +
+            tearSpec * 1.15;
+          gg =
+            gg * baseScale +
+            tearVal * (0.03 * coreAbsorb + 0.075 * rubyGlow) +
+            tearSpec * 0.88;
+          bb =
+            bb * baseScale +
+            tearVal * (0.038 * coreAbsorb + 0.05 * rubyGlow) +
+            tearSpec * 0.92;
         }
 
         const fade = edgeXCol[c] * edgeY;
@@ -1846,7 +1994,7 @@ if (typeof document !== "undefined") {
           const ramp = MATERIALS[cellMat[idx]];
           const vLut = LEVEL_POW_LUT[clamp((v * 255) | 0, 0, 255)];
           const lvl = clamp(
-            (vLut * (ramp.length - 1) + dither[idx] * clamp(v * 25, 0, 1)) | 0,
+            Math.round(vLut * (ramp.length - 1) + (dither[idx] - 0.5) * 0.95 * clamp(v * 18, 0, 1)),
             0,
             ramp.length - 1
           );
@@ -1992,9 +2140,12 @@ if (typeof module !== "undefined" && module.exports) {
     MATERIALS,
     fastExpNeg,
     nextStageIndex,
+    parseAutoEvolveSeconds,
+    computeWhipSurge,
     computeFrameDt,
     damp,
     stepSpring,
+    computeIrisParallax,
     createBlinkState,
     pickBlinkCount,
     evalBlinkClosure,

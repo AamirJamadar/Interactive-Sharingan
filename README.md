@@ -5,10 +5,10 @@ An interactive 3D ASCII eye & Sharingan built with pure **HTML, CSS, and JavaScr
 ![Sharingans Stages Preview (Crimson Round, Hover Line, 1-3 Tomoe, Itachi MS, Obito MS, Sasuke EMS, Shisui MS, Madara MS)](https://raw.githubusercontent.com/AamirJamadar/Interactive-Sharingan/assets/preview-showcase.png)
 
 ## What It Does
-- **Follows your mouse instantly:** The 3D eyeball, sclera shading, iris, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag, plus natural blinking (with 1-in-5 double blinks).
-- **Reacts on hover (Round ↔ Line sync):** Outside the eye it is a crimson round eye; hovering inside the eye smoothly morphs the pupil into a vertical **line slit** and speeds up rotation.
+- **Follows your mouse instantly:** The 3D eyeball, sclera shading, deeper two-layer iris parallax, and white corneal catchlights track your cursor (`pointermove` + `mousemove`) with zero rubbery lag, plus natural blinking (with 1-in-5 double blinks).
+- **Reacts on hover & Chakra Surge:** Outside the eye it is a crimson round eye; hovering inside morphs the pupil into a vertical **line slit** and speeds up rotation. Fast mouse whips or a rapid double-click trigger a **Chakra Surge** that flares sclera blood vessels and accelerates the iris pulse.
 - **Realistic blood-drop physics:** Dark venous blood pools at the lower lid, creeps down uneven skin paths, and drips off under gravity.
-- **Click to evolve (clockwise spin):** Click anywhere on the eye (or press `Enter` / `Space`) to trigger a shockwave + glitch and switch through all 9 stages — every Sharingan turns clockwise (to the right), with each tomoe ball leading on the right:
+- **Click or scroll to evolve (clockwise spin):** Left-click / scroll down / `Enter` steps forward, right-click / scroll up / `ArrowLeft` steps backward (or append `?auto=20` to auto-evolve every 20s) through all 9 stages — every Sharingan turns clockwise (to the right), with each tomoe ball leading on the right:
   1. **Crimson Adaptive Eye** (red round outside → red vertical line slit on hover)
   2. **1-Tomoe Sharingan**
   3. **2-Tomoe Sharingan**

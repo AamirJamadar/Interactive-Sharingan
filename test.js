@@ -4,9 +4,12 @@ const {
   MATERIALS,
   fastExpNeg,
   nextStageIndex,
+  parseAutoEvolveSeconds,
+  computeWhipSurge,
   computeFrameDt,
   damp,
   stepSpring,
+  computeIrisParallax,
   createBlinkState,
   pickBlinkCount,
   evalBlinkClosure,
@@ -28,9 +31,18 @@ const {
 
 assert.equal(STAGES.length, 9);
 assert.equal(Object.keys(MATERIALS).length, 5);
-assert.ok(MATERIALS[4].length >= 20);
+assert.ok(MATERIALS[2].length >= 30);
+assert.ok(MATERIALS[3].length >= 16);
+assert.ok(MATERIALS[4].length >= 40);
 assert.equal(nextStageIndex(0), 1);
 assert.equal(nextStageIndex(8), 0);
+assert.equal(nextStageIndex(0, 9, -1), 8);
+assert.equal(nextStageIndex(3, 9, -1), 2);
+assert.equal(parseAutoEvolveSeconds(""), 0);
+assert.equal(parseAutoEvolveSeconds("?auto=1"), 0);
+assert.equal(parseAutoEvolveSeconds("?auto=20"), 20);
+assert.equal(computeWhipSurge(0, 20, 0), 0);
+assert.ok(computeWhipSurge(0, 220, 0) > 0.5);
 
 // Fast exponential LUT approximates Math.exp(-u) accurately
 assert.equal(fastExpNeg(0), 1);
@@ -155,14 +167,16 @@ const iris = buildIris(32, 64);
 assert.equal(iris.fib.length, 32 * 64);
 assert.ok(iris.coll.some((v) => v > 0.8));
 
-// Blood drop physics: pool -> slide -> fall -> respawn cleanly
+// Blood drop physics: pool -> slide -> pinch-off fall (drag-bounded) -> respawn cleanly
 const tears = createTearStates();
 assert.equal(tears.length, 4);
+assert.ok(tears[0].lxn < -0.6); // primary weeping stream begins near inner tear duct
 const drop = tears[1];
 assert.equal(drop.phase, "pool");
 for (let i = 0; i < 120; i += 1) stepTear(drop, 0.05, 0);
 assert.ok(drop.phase === "slide" || drop.phase === "fall");
 for (let i = 0; i < 300; i += 1) stepTear(drop, 0.05, 0);
+assert.ok(drop.dropVel >= 0 && drop.dropVel < 800);
 assert.ok(tearPathX(100, 80, 8, 0.02, 0.4, 5) !== 100);
 
 // Multi-blink: blinks twice ~1 out of 5 times (rand01 >= 0.8) with quick inter-blink pauses
@@ -195,5 +209,13 @@ assert.ok(Math.abs(dt144 - 1 / 144) < 1e-6);
 assert.equal(computeFrameDt(10, 12), 0);
 assert.equal(computeFrameDt(200, 0), 0.033);
 assert.ok(Math.abs(damp(0, 10, 28, dt144) - 10 * (1 - Math.exp(-28 / 144))) < 1e-6);
+
+// Deeper 3D iris parallax: center has zero shift; oblique gaze separates fiber depth past front pattern
+const pCenter = computeIrisParallax(0.2, -0.1, 0, 0, 1 / 0.44);
+assert.equal(pCenter.ix, pCenter.fix);
+assert.equal(pCenter.iy, pCenter.fiy);
+const pTurned = computeIrisParallax(0.2, -0.1, 0.4, -0.2, 1 / 0.44);
+assert.ok(Math.abs(pTurned.fix - 0.2) > Math.abs(pTurned.ix - 0.2));
+assert.ok(Math.abs(pTurned.fiy + 0.1) > Math.abs(pTurned.iy + 0.1));
 
 console.log("All Crimson Eye 3D ASCII checks passed.");
