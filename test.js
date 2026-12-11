@@ -14,6 +14,12 @@ const {
   pickBlinkCount,
   evalBlinkClosure,
   stepBlinkState,
+  shouldTriggerJutsu,
+  jutsuTypeForMode,
+  createJutsuState,
+  triggerJutsu,
+  stepJutsuState,
+  evalJutsuFrame,
   sampleBilinear,
   createTearStates,
   stepTear,
@@ -241,5 +247,38 @@ assert.equal(pCenter.iy, pCenter.fiy);
 const pTurned = computeIrisParallax(0.2, -0.1, 0.4, -0.2, 1 / 0.44);
 assert.ok(Math.abs(pTurned.fix - 0.2) > Math.abs(pTurned.ix - 0.2));
 assert.ok(Math.abs(pTurned.fiy + 0.1) > Math.abs(pTurned.iy + 0.1));
+
+// Rare 1-in-10 custom anime jutsu animations: Amaterasu, Kamui, Susanoo
+assert.equal(shouldTriggerJutsu(0.89), false);
+assert.equal(shouldTriggerJutsu(0.9), true);
+assert.equal(jutsuTypeForMode("itachi"), "amaterasu");
+assert.equal(jutsuTypeForMode("obito"), "kamui");
+assert.equal(jutsuTypeForMode("sasuke"), "susanoo");
+assert.equal(jutsuTypeForMode("tomoe"), null);
+
+const jState = createJutsuState();
+assert.equal(triggerJutsu(jState, "itachi", false, 0.89), false);
+assert.equal(triggerJutsu(jState, "itachi", false, 0.92), true);
+stepJutsuState(jState, 0.3);
+assert.equal(evalJutsuFrame(jState).closure, 1); // closes eye first like anime
+stepJutsuState(jState, 0.72);
+const amaOpen = evalJutsuFrame(jState);
+assert.equal(amaOpen.closure, 0);
+assert.ok(amaOpen.amaterasuFlare > 0.7 && amaOpen.spinBoost > 5);
+
+assert.equal(triggerJutsu(jState, "obito", true), true);
+stepJutsuState(jState, 0.3);
+assert.equal(evalJutsuFrame(jState).closure, 1); // closes eye first
+stepJutsuState(jState, 0.95);
+const kamuiOpen = evalJutsuFrame(jState);
+assert.equal(kamuiOpen.closure, 0);
+assert.ok(kamuiOpen.kamuiWarp > 0.7 && kamuiOpen.spinBoost > 10);
+
+assert.equal(triggerJutsu(jState, "sasuke", true), true);
+stepJutsuState(jState, 1.1);
+const susanooFrame = evalJutsuFrame(jState);
+assert.ok(susanooFrame.sideBleed > 0.7 && susanooFrame.sideFade > 0.9);
+stepJutsuState(jState, 2.0);
+assert.equal(jState.type, null); // auto-resets cleanly
 
 console.log("All Crimson Eye 3D ASCII checks passed.");
