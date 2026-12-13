@@ -1226,7 +1226,8 @@ if (typeof document !== "undefined") {
   const colSp = new Float32Array(COLS);
   const colSlEdge = new Float32Array(COLS);
 
-  let glyphMasks = {};
+  let materialMasks = [];
+  const materialMaxIdx = new Uint8Array(6);
 
   function buildGlyphMasks(fontFamily) {
     const tmp = document.createElement("canvas");
@@ -1253,7 +1254,18 @@ if (typeof document !== "undefined") {
       }
       masks[ch] = mask;
     }
-    glyphMasks = masks;
+
+    const nextMats = [];
+    for (let m = 1; m <= 5; m += 1) {
+      const ramp = MATERIALS[m];
+      materialMaxIdx[m] = ramp.length - 1;
+      const arr = new Array(ramp.length);
+      for (let i = 0; i < ramp.length; i += 1) {
+        arr[i] = masks[ramp[i]];
+      }
+      nextMats[m] = arr;
+    }
+    materialMasks = nextMats;
   }
 
   buildGlyphMasks('"CrimsonMono", monospace');
@@ -1324,11 +1336,11 @@ if (typeof document !== "undefined") {
   let lastNow = performance.now();
   const startTime = lastNow;
 
-  const cellR = new Float32Array(ROWS * COLS);
-  const cellG = new Float32Array(ROWS * COLS);
-  const cellB = new Float32Array(ROWS * COLS);
-  const cellMat = new Uint8Array(ROWS * COLS);
   const lashGrid = new Float32Array(ROWS * COLS);
+  let lastLashOp = -1;
+  let lastLashPitch = 99;
+  let lastLashEx = -99;
+  let lastLashEy = -99;
   const tearBaseX = new Float32Array(TEARS.length);
   const tearBaseY = new Float32Array(TEARS.length);
   const sideBaseX = new Float32Array(2);
@@ -1489,6 +1501,9 @@ if (typeof document !== "undefined") {
     if (document.hidden) return;
 
     const motionOff = reducedMotion.matches;
+    if (!motionOff) {
+      rafId = window.requestAnimationFrame(render);
+    }
     const dt = computeFrameDt(now, lastNow);
     lastNow = now;
     const t = (now - startTime) * 0.001;
@@ -1631,45 +1646,56 @@ if (typeof document !== "undefined") {
       colSlEdge[c] = 0.48 + 0.52 * Math.pow(Math.max(0, x2), 0.38);
     }
 
-    lashGrid.fill(0);
-    if (op >= 0.06) {
-      const kop = 0.55 + 0.45 * Math.min(op, 1.1);
-      for (let set = 0; set < 2; set += 1) {
-        const isUp = set === 0;
-        const arr = isUp ? lashes.up : lashes.lo;
-        const gain = isUp ? 1.0 : 0.78;
-        for (let i = 0; i < arr.length; i += 1) {
-          const [xn, lnRaw] = arr[i];
-          const x0 = ex + xn * hw;
-          const lid = lidAtX(x0, ex, ey, er, hw, op, pitch);
-          const y0 = isUp ? lid.upY : lid.loY;
-          const ln = lnRaw * kop;
-          const fan = isUp ? xn * 0.62 + 0.14 : xn * 0.55 + 0.08;
-          const rStart = clamp(
-            Math.floor((isUp ? y0 - ln : y0 - 2) / CELL_H),
-            0,
-            ROWS - 1
-          );
-          const rEnd = clamp(
-            Math.ceil((isUp ? y0 + 2 : y0 + ln) / CELL_H),
-            0,
-            ROWS - 1
-          );
-          for (let r = rStart; r <= rEnd; r += 1) {
-            const py = (r + 0.5) * CELL_H;
-            const dy = isUp ? y0 - py : py - y0;
-            if (dy < -2 || dy > ln) continue;
-            const f = clamp(dy / Math.max(ln, 1), 0, 1);
-            const lcx = x0 + fan * ln * f * POW_030_LUT[(f * 255) | 0];
-            const lw = Math.max(0.85, isUp ? 2.9 - 2.0 * f : 2.1 - 1.4 * f);
-            const c0 = clamp(Math.floor((lcx - lw * 2.2) / CELL_W), 0, COLS - 1);
-            const c1 = clamp(Math.ceil((lcx + lw * 2.2) / CELL_W), 0, COLS - 1);
-            for (let c = c0; c <= c1; c += 1) {
-              const px = (c + 0.5) * CELL_W;
-              const dx = (px - lcx) / lw;
-              const m = fastExpNeg(dx * dx) * (1 - 0.7 * f * f) * gain;
-              const idx = r * COLS + c;
-              if (m > lashGrid[idx]) lashGrid[idx] = m;
+    if (
+      Math.abs(op - lastLashOp) > 0.004 ||
+      Math.abs(pitch - lastLashPitch) > 0.004 ||
+      Math.abs(ex - lastLashEx) > 0.35 ||
+      Math.abs(ey - lastLashEy) > 0.35
+    ) {
+      lastLashOp = op;
+      lastLashPitch = pitch;
+      lastLashEx = ex;
+      lastLashEy = ey;
+      lashGrid.fill(0);
+      if (op >= 0.06) {
+        const kop = 0.55 + 0.45 * Math.min(op, 1.1);
+        for (let set = 0; set < 2; set += 1) {
+          const isUp = set === 0;
+          const arr = isUp ? lashes.up : lashes.lo;
+          const gain = isUp ? 1.0 : 0.78;
+          for (let i = 0; i < arr.length; i += 1) {
+            const [xn, lnRaw] = arr[i];
+            const x0 = ex + xn * hw;
+            const lid = lidAtX(x0, ex, ey, er, hw, op, pitch);
+            const y0 = isUp ? lid.upY : lid.loY;
+            const ln = lnRaw * kop;
+            const fan = isUp ? xn * 0.62 + 0.14 : xn * 0.55 + 0.08;
+            const rStart = clamp(
+              Math.floor((isUp ? y0 - ln : y0 - 2) / CELL_H),
+              0,
+              ROWS - 1
+            );
+            const rEnd = clamp(
+              Math.ceil((isUp ? y0 + 2 : y0 + ln) / CELL_H),
+              0,
+              ROWS - 1
+            );
+            for (let r = rStart; r <= rEnd; r += 1) {
+              const py = (r + 0.5) * CELL_H;
+              const dy = isUp ? y0 - py : py - y0;
+              if (dy < -2 || dy > ln) continue;
+              const f = clamp(dy / Math.max(ln, 1), 0, 1);
+              const lcx = x0 + fan * ln * f * POW_030_LUT[(f * 255) | 0];
+              const lw = Math.max(0.85, isUp ? 2.9 - 2.0 * f : 2.1 - 1.4 * f);
+              const c0 = clamp(Math.floor((lcx - lw * 2.2) / CELL_W), 0, COLS - 1);
+              const c1 = clamp(Math.ceil((lcx + lw * 2.2) / CELL_W), 0, COLS - 1);
+              for (let c = c0; c <= c1; c += 1) {
+                const px = (c + 0.5) * CELL_W;
+                const dx = (px - lcx) / lw;
+                const m = fastExpNeg(dx * dx) * (1 - 0.7 * f * f) * gain;
+                const idx = r * COLS + c;
+                if (m > lashGrid[idx]) lashGrid[idx] = m;
+              }
             }
           }
         }
@@ -1757,8 +1783,11 @@ if (typeof document !== "undefined") {
       }
     }
 
+    pixels32.fill(ALPHA_MASK);
+
     for (let r = 0; r < ROWS; r += 1) {
       const py = (r + 0.5) * CELL_H;
+      const baseY = r * CELL_H;
       const edgeY = edgeYRow[r];
       const rowOffset = r * COLS;
       const checkTearsRow = doTears && py > EY - 40;
@@ -1775,10 +1804,6 @@ if (typeof document !== "undefined") {
         const openM = inX ? sm(Math.min(dUp, dLo) / 4.5) : 0;
 
         if (sock <= 0.005 && openM <= 0.005 && !checkTearsRow && lashGrid[idx] <= 0.01) {
-          cellR[idx] = 0;
-          cellG[idx] = 0;
-          cellB[idx] = 0;
-          cellMat[idx] = 1;
           continue;
         }
 
@@ -2261,13 +2286,16 @@ if (typeof document !== "undefined") {
         }
 
         const fade = edgeXCol[c] * edgeY;
-        rr = rr * fade - 0.022;
-        gg = gg * fade - 0.022;
-        bb = bb * fade - 0.022;
+        const lr = rr * fade - 0.022;
+        const lg = gg * fade - 0.022;
+        const lb = bb * fade - 0.022;
+        if (lr <= 0 && lg <= 0 && lb <= 0) continue;
 
-        cellR[idx] = rr > 0 ? rr : 0;
-        cellG[idx] = gg > 0 ? gg : 0;
-        cellB[idx] = bb > 0 ? bb : 0;
+        const cr0 = lr > 0 ? lr : 0;
+        const cg0 = lg > 0 ? lg : 0;
+        const cb0 = lb > 0 ? lb : 0;
+        const lum = cr0 * 0.3 + cg0 * 0.59 + cb0 * 0.11;
+        if (lum < 0.015) continue;
 
         let mat = 1;
         if (openM > 0.35) {
@@ -2277,42 +2305,25 @@ if (typeof document !== "undefined") {
         }
         if (la > 0.25) mat = 5;
         if (tearVal > 0.18) mat = 3;
-        cellMat[idx] = mat;
-      }
-    }
-
-    pixels32.fill(ALPHA_MASK);
-
-    for (let r = 0; r < ROWS; r += 1) {
-      const baseY = r * CELL_H;
-      const rowOff = r * COLS;
-
-      for (let c = 0; c < COLS; c += 1) {
-        const idx = rowOff + c;
-
-        const lr = cellR[idx];
-        const lg = cellG[idx];
-        const lb = cellB[idx];
-        const lum = lr * 0.3 + lg * 0.59 + lb * 0.11;
-        if (lum < 0.015) continue;
 
         const v = 1 - fastExpNeg(1.3 * lum);
-        const ramp = MATERIALS[cellMat[idx]];
+        const maxIdx = materialMaxIdx[mat];
         const vLut = LEVEL_POW_LUT[clamp((v * 255) | 0, 0, 255)];
+        const dScale = v < 0.0555 ? v * 18 : 1;
         const lvl = clamp(
-          Math.round(vLut * (ramp.length - 1) + (dither[idx] - 0.5) * 0.95 * clamp(v * 18, 0, 1)),
+          (vLut * maxIdx + (dither[idx] - 0.5) * 0.95 * dScale + 0.5) | 0,
           0,
-          ramp.length - 1
+          maxIdx
         );
-        const mask = glyphMasks[ramp[lvl]];
+        const mask = materialMasks[mat][lvl];
         if (!mask) continue;
 
-        const mx = lr > lg ? (lr > lb ? lr : lb) : lg > lb ? lg : lb;
+        const mx = cr0 > cg0 ? (cr0 > cb0 ? cr0 : cb0) : cg0 > cb0 ? cg0 : cb0;
         const invMx = 1 / (mx > 1e-4 ? mx : 1e-4);
         const scaleCol = (0.45 + 0.8 * v) * 255 * BRIGHTNESS;
-        const cr = SAT_LUT[clamp((lr * invMx * 255) | 0, 0, 255)] * scaleCol;
-        const cg = SAT_LUT[clamp((lg * invMx * 255) | 0, 0, 255)] * scaleCol;
-        const cb = SAT_LUT[clamp((lb * invMx * 255) | 0, 0, 255)] * scaleCol;
+        const cr = SAT_LUT[clamp((cr0 * invMx * 255) | 0, 0, 255)] * scaleCol;
+        const cg = SAT_LUT[clamp((cg0 * invMx * 255) | 0, 0, 255)] * scaleCol;
+        const cb = SAT_LUT[clamp((cb0 * invMx * 255) | 0, 0, 255)] * scaleCol;
 
         const baseX = c * CELL_W;
         const glowR = cr * 0.04;
@@ -2324,22 +2335,68 @@ if (typeof document !== "undefined") {
           const glowG8 = glowG > 255 ? 255 : glowG | 0;
           const glowB8 = glowB > 255 ? 255 : glowB | 0;
           const glow32 = ALPHA_MASK | (glowB8 << 16) | (glowG8 << 8) | glowR8;
+          const fullR8 = cr + glowR > 255 ? 255 : (cr + glowR) | 0;
+          const fullG8 = cg + glowG > 255 ? 255 : (cg + glowG) | 0;
+          const fullB8 = cb + glowB > 255 ? 255 : (cb + glowB) | 0;
+          const full32 = ALPHA_MASK | (fullB8 << 16) | (fullG8 << 8) | fullR8;
           let pRow = baseY * WIDTH + baseX;
           for (let gy = 0; gy < CELL_H; gy += 1) {
             const mRow = gy * CELL_W;
-            for (let gx = 0; gx < 4; gx += 1) {
-              const mv = mask[mRow + gx];
-              if (mv === 0) {
-                pixels32[pRow + gx] = glow32;
-              } else {
-                let r8 = (cr * mv + glowR) | 0;
-                let g8 = (cg * mv + glowG) | 0;
-                let b8 = (cb * mv + glowB) | 0;
-                if (r8 > 255) r8 = 255;
-                if (g8 > 255) g8 = 255;
-                if (b8 > 255) b8 = 255;
-                pixels32[pRow + gx] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
-              }
+            const mv0 = mask[mRow];
+            if (mv0 === 0) {
+              pixels32[pRow] = glow32;
+            } else if (mv0 >= 0.996) {
+              pixels32[pRow] = full32;
+            } else {
+              let r8 = (cr * mv0 + glowR) | 0;
+              let g8 = (cg * mv0 + glowG) | 0;
+              let b8 = (cb * mv0 + glowB) | 0;
+              if (r8 > 255) r8 = 255;
+              if (g8 > 255) g8 = 255;
+              if (b8 > 255) b8 = 255;
+              pixels32[pRow] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
+            }
+            const mv1 = mask[mRow + 1];
+            if (mv1 === 0) {
+              pixels32[pRow + 1] = glow32;
+            } else if (mv1 >= 0.996) {
+              pixels32[pRow + 1] = full32;
+            } else {
+              let r8 = (cr * mv1 + glowR) | 0;
+              let g8 = (cg * mv1 + glowG) | 0;
+              let b8 = (cb * mv1 + glowB) | 0;
+              if (r8 > 255) r8 = 255;
+              if (g8 > 255) g8 = 255;
+              if (b8 > 255) b8 = 255;
+              pixels32[pRow + 1] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
+            }
+            const mv2 = mask[mRow + 2];
+            if (mv2 === 0) {
+              pixels32[pRow + 2] = glow32;
+            } else if (mv2 >= 0.996) {
+              pixels32[pRow + 2] = full32;
+            } else {
+              let r8 = (cr * mv2 + glowR) | 0;
+              let g8 = (cg * mv2 + glowG) | 0;
+              let b8 = (cb * mv2 + glowB) | 0;
+              if (r8 > 255) r8 = 255;
+              if (g8 > 255) g8 = 255;
+              if (b8 > 255) b8 = 255;
+              pixels32[pRow + 2] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
+            }
+            const mv3 = mask[mRow + 3];
+            if (mv3 === 0) {
+              pixels32[pRow + 3] = glow32;
+            } else if (mv3 >= 0.996) {
+              pixels32[pRow + 3] = full32;
+            } else {
+              let r8 = (cr * mv3 + glowR) | 0;
+              let g8 = (cg * mv3 + glowG) | 0;
+              let b8 = (cb * mv3 + glowB) | 0;
+              if (r8 > 255) r8 = 255;
+              if (g8 > 255) g8 = 255;
+              if (b8 > 255) b8 = 255;
+              pixels32[pRow + 3] = ALPHA_MASK | (b8 << 16) | (g8 << 8) | r8;
             }
             pRow += WIDTH;
           }
@@ -2413,10 +2470,6 @@ if (typeof document !== "undefined") {
       }
     }
     ctx.globalAlpha = 1;
-
-    if (!motionOff) {
-      rafId = window.requestAnimationFrame(render);
-    }
   }
 
   updateAria();
