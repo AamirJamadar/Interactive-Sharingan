@@ -1156,10 +1156,8 @@ function buildLashes() {
 
 if (typeof document !== "undefined") {
   const canvas = document.getElementById("eye-canvas");
-  // Low-latency presentation for 144Hz monitors when supported, falling back cleanly
-  const ctx =
-    canvas.getContext("2d", { alpha: false, desynchronized: true }) ||
-    canvas.getContext("2d", { alpha: false });
+  // Keep compositor VSync intact so Lively Wallpaper / Windows DWM never tears mid-scanout
+  const ctx = canvas.getContext("2d", { alpha: false });
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const srcCanvas = document.createElement("canvas");
@@ -1402,7 +1400,13 @@ if (typeof document !== "undefined") {
     scheduleStaticRender();
   }
 
+  let lastClientX = NaN;
+  let lastClientY = NaN;
+
   function onCursorMove(clientX, clientY) {
+    if (clientX === lastClientX && clientY === lastClientY) return;
+    lastClientX = clientX;
+    lastClientY = clientY;
     const w = canvasRect.width || WIDTH;
     const h = canvasRect.height || TOP;
     const px = ((clientX - canvasRect.left) / w) * WIDTH;
@@ -1501,9 +1505,6 @@ if (typeof document !== "undefined") {
     if (document.hidden) return;
 
     const motionOff = reducedMotion.matches;
-    if (!motionOff) {
-      rafId = window.requestAnimationFrame(render);
-    }
     const dt = computeFrameDt(now, lastNow);
     lastNow = now;
     const t = (now - startTime) * 0.001;
@@ -2470,6 +2471,9 @@ if (typeof document !== "undefined") {
       }
     }
     ctx.globalAlpha = 1;
+    if (!motionOff && !rafId) {
+      rafId = window.requestAnimationFrame(render);
+    }
   }
 
   updateAria();

@@ -49,6 +49,7 @@ body {
   display: block;
   width: min(98vw, calc(90dvh * 880 / 720));
   aspect-ratio: 880 / 720;
+  background: var(--bg);
   transform: translateY(3dvh) translateZ(0);
   cursor: pointer;
   touch-action: manipulation;
